@@ -17,12 +17,8 @@ import { db, handleFirestoreError, OperationType, sanitizeForFirestore, testConn
 import {
   INITIAL_USERS,
   INITIAL_OFFERS,
-  INITIAL_ADD_MONEY_REQUESTS,
-  INITIAL_RECHARGE_REQUESTS,
-  INITIAL_NID_ORDERS,
   INITIAL_DIGITAL_SERVICES,
   INITIAL_SETTINGS,
-  INITIAL_NOTIFICATIONS,
 } from './data/initialData';
 import {
   User,
@@ -53,7 +49,8 @@ import { ReceiptModal } from './components/ReceiptModal';
 import { NotificationModal } from './components/NotificationModal';
 import { SideMenuDrawer } from './components/SideMenuDrawer';
 import { CustomerNoticeModal } from './components/CustomerNoticeModal';
-import { CheckCircle2, AlertCircle, Info, BellRing, ArrowRight, X } from 'lucide-react';
+import { ChangePasswordModal } from './components/ChangePasswordModal';
+import { CheckCircle2, AlertCircle, Info, BellRing, ArrowRight, X, Sparkles } from 'lucide-react';
 
 const SESSION_USER_ID_KEY = 'bd_telecom_portal_current_user_id';
 
@@ -70,6 +67,7 @@ async function toCloudUserDoc(user: User): Promise<User> {
     email: user.email || `${user.phone}@telecom.bd`,
     role: user.role,
     balance: Number(user.balance) || 0,
+    isBlocked: Boolean(user.isBlocked),
     passwordHash,
     createdAt: user.createdAt || new Date().toISOString(),
   });
@@ -90,11 +88,11 @@ export default function App() {
   });
 
   const [offers, setOffers] = useState<DriveOffer[]>(INITIAL_OFFERS);
-  const [addMoneyRequests, setAddMoneyRequests] = useState<AddMoneyRequest[]>(INITIAL_ADD_MONEY_REQUESTS);
-  const [rechargeRequests, setRechargeRequests] = useState<RechargeRequest[]>(INITIAL_RECHARGE_REQUESTS);
-  const [nidOrders, setNidOrders] = useState<NidOrderRequest[]>(INITIAL_NID_ORDERS);
+  const [addMoneyRequests, setAddMoneyRequests] = useState<AddMoneyRequest[]>([]);
+  const [rechargeRequests, setRechargeRequests] = useState<RechargeRequest[]>([]);
+  const [nidOrders, setNidOrders] = useState<NidOrderRequest[]>([]);
   const [digitalServices, setDigitalServices] = useState<DigitalServiceItem[]>(INITIAL_DIGITAL_SERVICES);
-  const [notifications, setNotifications] = useState<AdminNotification[]>(INITIAL_NOTIFICATIONS);
+  const [notifications, setNotifications] = useState<AdminNotification[]>([]);
   const [settings, setSettings] = useState<AppSettings>(INITIAL_SETTINGS);
 
   const [currentView, setCurrentView] = useState<'user' | 'admin'>(() =>
@@ -105,9 +103,18 @@ export default function App() {
   const [isSideMenuOpen, setIsSideMenuOpen] = useState(false);
   const [selectedReceipt, setSelectedReceipt] = useState<RechargeRequest | AddMoneyRequest | NidOrderRequest | null>(null);
   const [showNotificationModal, setShowNotificationModal] = useState(false);
+  const [showChangePasswordModal, setShowChangePasswordModal] = useState(false);
   const [dismissedPopupNoticeKey, setDismissedPopupNoticeKey] = useState<string | null>(null);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null);
   const [liveAdminAlert, setLiveAdminAlert] = useState<AdminNotification | null>(null);
+  const [liveCustomerAlert, setLiveCustomerAlert] = useState<{
+    id: string;
+    status: 'completed' | 'approved' | 'rejected';
+    title: string;
+    message: string;
+    receiptItem: RechargeRequest | AddMoneyRequest | NidOrderRequest;
+    targetTab: 'nid-services' | 'add-money' | 'history';
+  } | null>(null);
   const [adminTabTrigger, setAdminTabTrigger] = useState<{
     tab: 'nid-orders' | 'drive-orders' | 'add-money' | 'recharges' | 'notifications';
     nonce: number;
@@ -115,6 +122,7 @@ export default function App() {
 
   const seededRef = useRef(false);
   const seenNotifIdsRef = useRef<Set<string> | null>(null);
+  const seenCustomerOrderStatesRef = useRef<Map<string, string> | null>(null);
   const isAdminSession = Boolean(
     currentUser && currentUser.role === 'admin' && currentUser.phone === '01844868379'
   );
@@ -142,7 +150,7 @@ export default function App() {
     }
   }, [currentUser]);
 
-  // Keep currentUser always synced live with Firestore users snapshot (e.g., live wallet balance)
+  // Keep currentUser always synced live with Firestore users snapshot & enforce admin block live
   useEffect(() => {
     let savedId: string | null = null;
     try {
@@ -156,6 +164,18 @@ export default function App() {
 
     const liveMatch = users.find((u) => u.id === activeId);
     if (liveMatch) {
+      if (liveMatch.isBlocked && liveMatch.phone !== '01844868379') {
+        setCurrentUser(null);
+        setCurrentView('user');
+        setIsSideMenuOpen(false);
+        setShowChangePasswordModal(false);
+        setToast({
+          message: 'আপনার অ্যাকাউন্টটি এডমিন কর্তৃক স্থগিত (ব্লক) করা হয়েছে।',
+          type: 'error',
+        });
+        return;
+      }
+
       setCurrentUser((prev) => {
         if (
           prev &&
@@ -164,7 +184,8 @@ export default function App() {
           prev.name === liveMatch.name &&
           prev.role === liveMatch.role &&
           prev.email === liveMatch.email &&
-          prev.passwordHash === liveMatch.passwordHash
+          prev.passwordHash === liveMatch.passwordHash &&
+          Boolean(prev.isBlocked) === Boolean(liveMatch.isBlocked)
         ) {
           return prev;
         }
@@ -190,20 +211,13 @@ export default function App() {
           await setDoc(settingsRef, sanitizeForFirestore(INITIAL_SETTINGS));
         }
 
-        // 2. Ensure core users exist in Firestore (Admin & Demo Customer + Initial seed if empty)
+        // 2. Ensure core admin account exists in Firestore without overwriting existing passwordHash
         const usersSnap = await getDocs(query(collection(db, 'portal_users'), limit(500)));
         const existingUserIds = new Set(usersSnap.docs.map((d) => d.id));
-        if (usersSnap.empty) {
-          for (const u of INITIAL_USERS) {
-            const docData = await toCloudUserDoc(u);
-            await setDoc(doc(db, 'portal_users', u.id), docData);
-          }
-        } else {
-          for (const coreUser of INITIAL_USERS.slice(0, 2)) {
-            if (!existingUserIds.has(coreUser.id)) {
-              const docData = await toCloudUserDoc(coreUser);
-              await setDoc(doc(db, 'portal_users', coreUser.id), docData);
-            }
+        for (const coreUser of INITIAL_USERS) {
+          if (!existingUserIds.has(coreUser.id)) {
+            const docData = await toCloudUserDoc(coreUser);
+            await setDoc(doc(db, 'portal_users', coreUser.id), docData);
           }
         }
 
@@ -220,35 +234,6 @@ export default function App() {
         if (servicesSnap.empty) {
           for (const srv of INITIAL_DIGITAL_SERVICES) {
             await setDoc(doc(db, 'digital_services', srv.id), sanitizeForFirestore(srv));
-          }
-        }
-
-        // 5. Seed Initial sample history/notifications only if completely fresh DB
-        const addMoneySnap = await getDocs(query(collection(db, 'add_money_requests'), limit(500)));
-        if (addMoneySnap.empty && usersSnap.empty) {
-          for (const am of INITIAL_ADD_MONEY_REQUESTS) {
-            await setDoc(doc(db, 'add_money_requests', am.id), sanitizeForFirestore(am));
-          }
-        }
-
-        const rechargeSnap = await getDocs(query(collection(db, 'recharge_requests'), limit(500)));
-        if (rechargeSnap.empty && usersSnap.empty) {
-          for (const rc of INITIAL_RECHARGE_REQUESTS) {
-            await setDoc(doc(db, 'recharge_requests', rc.id), sanitizeForFirestore(rc));
-          }
-        }
-
-        const nidSnap = await getDocs(query(collection(db, 'nid_orders'), limit(500)));
-        if (nidSnap.empty && usersSnap.empty) {
-          for (const ord of INITIAL_NID_ORDERS) {
-            await setDoc(doc(db, 'nid_orders', ord.id), sanitizeForFirestore(ord));
-          }
-        }
-
-        const notifSnap = await getDocs(query(collection(db, 'admin_notifications'), limit(500)));
-        if (notifSnap.empty && usersSnap.empty) {
-          for (const n of INITIAL_NOTIFICATIONS) {
-            await setDoc(doc(db, 'admin_notifications', n.id), sanitizeForFirestore(n));
           }
         }
       } catch (error) {
@@ -399,6 +384,129 @@ export default function App() {
       unsubNotifs();
     };
   }, []);
+
+  // Customer Real-Time Live Alert when their pending order/request changes to completed, approved, or rejected
+  useEffect(() => {
+    if (!currentUser || isAdminSession) {
+      seenCustomerOrderStatesRef.current = null;
+      setLiveCustomerAlert(null);
+      return;
+    }
+
+    const userNids = nidOrders.filter((o) => o.userId === currentUser.id);
+    const userRech = rechargeRequests.filter((r) => r.userId === currentUser.id);
+    const userAm = addMoneyRequests.filter((a) => a.userId === currentUser.id);
+
+    const nextMap = new Map<string, string>();
+    userNids.forEach((o) => nextMap.set(`nid:${o.id}`, o.status));
+    userRech.forEach((r) => nextMap.set(`rc:${r.id}`, r.status));
+    userAm.forEach((a) => nextMap.set(`am:${a.id}`, a.status));
+
+    if (seenCustomerOrderStatesRef.current === null) {
+      seenCustomerOrderStatesRef.current = nextMap;
+      return;
+    }
+
+    const prevMap = seenCustomerOrderStatesRef.current;
+
+    const triggerCustomerPopup = (
+      id: string,
+      status: 'completed' | 'approved' | 'rejected',
+      title: string,
+      message: string,
+      receiptItem: RechargeRequest | AddMoneyRequest | NidOrderRequest,
+      targetTab: 'nid-services' | 'add-money' | 'history'
+    ) => {
+      try {
+        playNotificationSound();
+      } catch {
+        // Ignore audio restrictions before gesture
+      }
+      setLiveCustomerAlert({
+        id,
+        status,
+        title,
+        message,
+        receiptItem,
+        targetTab,
+      });
+    };
+
+    for (const o of userNids) {
+      if (prevMap.get(`nid:${o.id}`) === 'pending' && o.status !== 'pending') {
+        if (o.status === 'completed') {
+          triggerCustomerPopup(
+            o.id,
+            'completed',
+            `${o.serviceTitle} ডেলিভারি সম্পন্ন!`,
+            o.deliveryNote || 'আপনার অর্ডারের ফাইল/পিডিএফ প্রস্তুত, এখনই ডাউনলোড করুন।',
+            o,
+            'nid-services'
+          );
+        } else if (o.status === 'rejected') {
+          triggerCustomerPopup(
+            o.id,
+            'rejected',
+            `${o.serviceTitle} অর্ডারটি বাতিল হয়েছে`,
+            o.adminRemarks || o.deliveryNote || 'কারণ জানতে রসিদ বা বিস্তারিত দেখুন।',
+            o,
+            'nid-services'
+          );
+        }
+      }
+    }
+
+    for (const r of userRech) {
+      if (prevMap.get(`rc:${r.id}`) === 'pending' && r.status !== 'pending') {
+        const label = r.type === 'drive_offer' ? r.offerTitle || 'ড্রাইভ অফার' : `${r.operator} রিচার্জ`;
+        if (r.status === 'completed') {
+          triggerCustomerPopup(
+            r.id,
+            'completed',
+            `${label} সফল হয়েছে!`,
+            `${r.targetPhone} নাম্বারে ${formatTaka(r.amount)} সফলভাবে পাঠানো হয়েছে।`,
+            r,
+            'history'
+          );
+        } else if (r.status === 'rejected') {
+          triggerCustomerPopup(
+            r.id,
+            'rejected',
+            `${label} বাতিল করা হয়েছে`,
+            r.note || 'বাতিলের কারণ ও ফাইল দেখতে বিস্তারিত ক্লিক করুন।',
+            r,
+            'history'
+          );
+        }
+      }
+    }
+
+    for (const a of userAm) {
+      if (prevMap.get(`am:${a.id}`) === 'pending' && a.status !== 'pending') {
+        if (a.status === 'approved') {
+          triggerCustomerPopup(
+            a.id,
+            'approved',
+            `অ্যাড মানি ${formatTaka(a.amount)} যুক্ত হয়েছে!`,
+            `${a.method} (${a.trxId}) ভেরিফাই করে আপনার ওয়ালেটে টাকা যোগ করা হয়েছে।`,
+            a,
+            'add-money'
+          );
+        } else if (a.status === 'rejected') {
+          triggerCustomerPopup(
+            a.id,
+            'rejected',
+            'অ্যাড মানি রিকোয়েস্ট বাতিল হয়েছে',
+            a.adminNote || 'বাতিলের কারণ জানতে বিস্তারিত দেখুন।',
+            a,
+            'add-money'
+          );
+        }
+      }
+    }
+
+    seenCustomerOrderStatesRef.current = nextMap;
+  }, [currentUser, isAdminSession, nidOrders, rechargeRequests, addMoneyRequests]);
 
   // Toast helper
   const showToast = (message: string, type: 'success' | 'error' | 'info' = 'success') => {
@@ -1139,6 +1247,52 @@ export default function App() {
     }
   };
 
+  // Admin Actions: Block / Unblock Customer
+  const handleToggleBlockUser = async (userId: string, blocked: boolean) => {
+    const targetUser = users.find((u) => u.id === userId);
+    if (!targetUser || targetUser.role === 'admin' || targetUser.phone === '01844868379') return;
+
+    try {
+      await updateDoc(doc(db, 'portal_users', userId), { isBlocked: blocked });
+      showToast(
+        blocked
+          ? `${targetUser.name}-এর অ্যাকাউন্ট ব্লক করা হয়েছে।`
+          : `${targetUser.name}-এর অ্যাকাউন্ট পুনরায় সক্রিয় (আনব্লক) করা হয়েছে।`,
+        blocked ? 'info' : 'success'
+      );
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `portal_users/${userId}`);
+    }
+  };
+
+  // Admin Actions: Reset Any User's Password Hash
+  const handleResetUserPassword = async (userId: string, newPasswordHash: string) => {
+    try {
+      await updateDoc(doc(db, 'portal_users', userId), { passwordHash: newPasswordHash });
+      showToast('নতুন পাসওয়ার্ড সফলভাবে সেট করা হয়েছে!', 'success');
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `portal_users/${userId}`);
+    }
+  };
+
+  // Logged-in User / Admin Own Password Change
+  const handleChangeOwnPassword = async (newPasswordHash: string) => {
+    if (!currentUser) return;
+    try {
+      const existingCloud = users.some((u) => u.id === currentUser.id);
+      if (existingCloud) {
+        await updateDoc(doc(db, 'portal_users', currentUser.id), { passwordHash: newPasswordHash });
+      } else {
+        const cloudDoc = await toCloudUserDoc({ ...currentUser, passwordHash: newPasswordHash });
+        await setDoc(doc(db, 'portal_users', currentUser.id), cloudDoc);
+      }
+      setCurrentUser((prev) => (prev ? { ...prev, passwordHash: newPasswordHash } : null));
+      showToast('আপনার পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে!', 'success');
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `portal_users/${currentUser.id}`);
+    }
+  };
+
   // Admin Actions: Update Settings
   const handleUpdateSettings = async (newSettings: Partial<AppSettings>) => {
     const merged: AppSettings = sanitizeForFirestore({
@@ -1219,41 +1373,6 @@ export default function App() {
         ...newNotifSettings,
       },
     });
-  };
-
-  // Reset demo data cleanly in Firestore
-  const handleResetDemoData = async () => {
-    try {
-      await setDoc(doc(db, 'settings', 'app'), sanitizeForFirestore(INITIAL_SETTINGS));
-
-      for (const u of INITIAL_USERS) {
-        const existingUser = users.find((ex) => ex.id === u.id);
-        const cloudDoc = await toCloudUserDoc(u);
-        if (existingUser) {
-          await updateDoc(doc(db, 'portal_users', u.id), {
-            name: cloudDoc.name,
-            email: cloudDoc.email,
-            balance: cloudDoc.balance,
-            role: cloudDoc.role,
-            passwordHash: cloudDoc.passwordHash,
-          });
-        } else {
-          await setDoc(doc(db, 'portal_users', u.id), cloudDoc);
-        }
-      }
-
-      for (const off of INITIAL_OFFERS) {
-        await setDoc(doc(db, 'offers', off.id), sanitizeForFirestore(off));
-      }
-
-      for (const srv of INITIAL_DIGITAL_SERVICES) {
-        await setDoc(doc(db, 'digital_services', srv.id), sanitizeForFirestore(srv));
-      }
-
-      showToast('ডেমো ডেটা সফলভাবে রিস্টোর করা হয়েছে!');
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, 'reset_demo_data');
-    }
   };
 
   // Force re-fetch all dashboard tables & settings directly from Firestore server (bypassing cache)
@@ -1351,7 +1470,11 @@ export default function App() {
   if (!currentUser) {
     return (
       <div className="min-h-screen text-slate-800 selection:bg-indigo-500 selection:text-white">
-        <AuthSection onLogin={handleLogin} availableUsers={users} />
+        <AuthSection
+          onLogin={handleLogin}
+          availableUsers={users}
+          whatsappNumber={settings.whatsappNumber || '+8801844868379'}
+        />
 
         {toast && (
           <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 px-4 py-3 rounded-2xl shadow-xl border text-xs sm:text-sm font-semibold transition-all animate-in slide-in-from-bottom-5 duration-200 bg-slate-900 text-white border-slate-800">
@@ -1410,13 +1533,15 @@ export default function App() {
             onUpdateOffer={handleUpdateOffer}
             onDeleteOffer={handleDeleteOffer}
             onAdjustUserBalance={handleAdjustUserBalance}
+            onToggleBlockUser={handleToggleBlockUser}
+            onResetUserPassword={handleResetUserPassword}
+            onOpenChangePassword={() => setShowChangePasswordModal(true)}
             onUpdateSettings={handleUpdateSettings}
             onMarkAllNotificationsAsRead={handleMarkAllNotificationsAsRead}
             onMarkNotificationAsRead={handleMarkNotificationAsRead}
             onDeleteNotification={handleDeleteNotification}
             onClearAllNotifications={handleClearAllNotifications}
             onUpdateNotificationSettings={handleUpdateNotificationSettings}
-            onResetDemoData={handleResetDemoData}
             onBackToUserView={() => setCurrentView('user')}
             onLogout={handleLogout}
             externalTabTrigger={adminTabTrigger}
@@ -1440,6 +1565,7 @@ export default function App() {
             onOrderNidService={handleOrderNidService}
             onAddMoneySubmit={handleAddMoneySubmit}
             onViewReceipt={(item) => setSelectedReceipt(item)}
+            onOpenChangePassword={() => setShowChangePasswordModal(true)}
             onLogout={handleLogout}
           />
         )}
@@ -1465,6 +1591,7 @@ export default function App() {
             setSelectedNidServiceId(serviceId);
             setActiveTab('nid-services');
           }}
+          onOpenChangePassword={() => setShowChangePasswordModal(true)}
           onLogout={handleLogout}
         />
       )}
@@ -1473,6 +1600,14 @@ export default function App() {
       <ReceiptModal
         receipt={selectedReceipt}
         onClose={() => setSelectedReceipt(null)}
+      />
+
+      {/* 4.5 Change Password Modal (Customer & Admin) */}
+      <ChangePasswordModal
+        isOpen={showChangePasswordModal}
+        currentUser={currentUser}
+        onClose={() => setShowChangePasswordModal(false)}
+        onChangePassword={handleChangeOwnPassword}
       />
 
       {/* 5. Admin Notification Drawer Modal (Admin Only) */}
@@ -1531,6 +1666,80 @@ export default function App() {
                   className="flex-1 py-2 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-1.5 transition-colors"
                 >
                   <span>এখনই অর্ডার দেখুন</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 5.6 Live Customer Order Update Floating Alert (Delivery / Approval / Rejection) */}
+      {!isAdminSession && liveCustomerAlert && (
+        <div
+          className={`fixed top-16 right-3 left-3 sm:left-auto sm:w-96 z-50 rounded-2xl shadow-2xl border-2 p-4 animate-in slide-in-from-top-5 duration-200 ${
+            liveCustomerAlert.status === 'rejected'
+              ? 'bg-rose-950 text-white border-rose-400/90'
+              : 'bg-emerald-950 text-white border-emerald-400/90'
+          }`}
+        >
+          <div className="flex items-start gap-3">
+            <div
+              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                liveCustomerAlert.status === 'rejected'
+                  ? 'bg-rose-500 text-white'
+                  : 'bg-emerald-400 text-slate-950'
+              }`}
+            >
+              {liveCustomerAlert.status === 'rejected' ? (
+                <AlertCircle className="w-5 h-5" />
+              ) : (
+                <Sparkles className="w-5 h-5" />
+              )}
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className={`text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full border ${
+                    liveCustomerAlert.status === 'rejected'
+                      ? 'bg-rose-500/20 text-rose-200 border-rose-400/30'
+                      : 'bg-emerald-500/20 text-emerald-200 border-emerald-400/30'
+                  }`}
+                >
+                  {liveCustomerAlert.status === 'rejected' ? 'অর্ডার আপডেট' : 'সফল আপডেট!'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setLiveCustomerAlert(null)}
+                  className="text-white/70 hover:text-white p-0.5 rounded"
+                  aria-label="বন্ধ করুন"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <h4 className="font-bold text-sm text-white mt-1 leading-snug">
+                {liveCustomerAlert.title}
+              </h4>
+              <p className="text-xs text-white/80 mt-1 line-clamp-2">
+                {liveCustomerAlert.message}
+              </p>
+              <div className="mt-3 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCurrentView('user');
+                    setSelectedNidServiceId(undefined);
+                    setActiveTab(liveCustomerAlert.targetTab);
+                    setSelectedReceipt(liveCustomerAlert.receiptItem);
+                    setLiveCustomerAlert(null);
+                  }}
+                  className={`flex-1 py-2 px-3 rounded-xl font-extrabold text-xs flex items-center justify-center gap-1.5 transition-colors ${
+                    liveCustomerAlert.status === 'rejected'
+                      ? 'bg-rose-400 hover:bg-rose-300 text-rose-950'
+                      : 'bg-emerald-400 hover:bg-emerald-300 text-emerald-950'
+                  }`}
+                >
+                  <span>বিস্তারিত ও ফাইল দেখুন</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>

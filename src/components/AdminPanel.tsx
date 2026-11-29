@@ -42,6 +42,11 @@ import {
   AlertCircle,
   BellRing,
   MessageCircle,
+  Ban,
+  Eye,
+  EyeOff,
+  Lock,
+  ShieldAlert,
 } from 'lucide-react';
 import {
   User,
@@ -60,6 +65,7 @@ import {
 import { formatTaka, formatDateTime, OPERATORS } from '../utils/telecomUtils';
 import { generateSampleNidPdf, readFileAsDataUrl } from '../utils/pdfHelper';
 import { downloadOrderFile } from '../utils/cloudFileService';
+import { hashPassword } from '../utils/passwordHelper';
 import {
   playNotificationSound,
   requestBrowserNotificationPermission,
@@ -122,13 +128,15 @@ interface AdminPanelProps {
   onUpdateOffer: (offerId: string, updated: Partial<DriveOffer>) => void;
   onDeleteOffer: (offerId: string) => void;
   onAdjustUserBalance: (userId: string, deltaAmount: number, reason: string) => void;
+  onToggleBlockUser: (userId: string, blocked: boolean) => void;
+  onResetUserPassword: (userId: string, newPasswordHash: string) => Promise<void> | void;
+  onOpenChangePassword: () => void;
   onUpdateSettings: (newSettings: Partial<AppSettings>) => void;
   onMarkAllNotificationsAsRead: () => void;
   onMarkNotificationAsRead: (id: string) => void;
   onDeleteNotification: (id: string) => void;
   onClearAllNotifications: () => void;
   onUpdateNotificationSettings: (newNotifSettings: Partial<NotificationSettings>) => void;
-  onResetDemoData: () => void;
   onBackToUserView: () => void;
   onLogout: () => void;
   externalTabTrigger?: {
@@ -160,13 +168,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   onUpdateOffer,
   onDeleteOffer,
   onAdjustUserBalance,
+  onToggleBlockUser,
+  onResetUserPassword,
+  onOpenChangePassword,
   onUpdateSettings,
   onMarkAllNotificationsAsRead,
   onMarkNotificationAsRead,
   onDeleteNotification,
   onClearAllNotifications,
   onUpdateNotificationSettings,
-  onResetDemoData,
   onBackToUserView,
   onLogout,
   externalTabTrigger,
@@ -320,11 +330,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [nidStatusFilter, setNidStatusFilter] = useState<'all' | 'pending' | 'completed' | 'rejected'>('all');
   const [nidSearchQuery, setNidSearchQuery] = useState('');
 
-  // User balance adjustment
+  // User balance adjustment, filtering & password reset
+  const [userSearchQuery, setUserSearchQuery] = useState('');
+  const [userStatusFilter, setUserStatusFilter] = useState<'all' | 'active' | 'blocked'>('all');
   const [adjustingUser, setAdjustingUser] = useState<User | null>(null);
   const [adjustAmount, setAdjustAmount] = useState<string>('100');
   const [adjustType, setAdjustType] = useState<'add' | 'deduct'>('add');
   const [adjustReason, setAdjustReason] = useState('সরাসরি এডমিন রিচার্জ');
+  const [resetPasswordUser, setResetPasswordUser] = useState<User | null>(null);
+  const [newCustomerPass, setNewCustomerPass] = useState('');
+  const [showResetPass, setShowResetPass] = useState(false);
+  const [resetPassError, setResetPassError] = useState<string | null>(null);
+  const [isResettingPass, setIsResettingPass] = useState(false);
 
   // Settings form state
   const [noticeInput, setNoticeInput] = useState(settings.noticeText);
@@ -417,6 +434,28 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     const delta = adjustType === 'deduct' ? -num : num;
     onAdjustUserBalance(adjustingUser.id, delta, adjustReason);
     setAdjustingUser(null);
+  };
+
+  const handleResetCustomerPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetPasswordUser) return;
+    const cleanPass = newCustomerPass.trim();
+    if (cleanPass.length < 4) {
+      setResetPassError('নতুন পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।');
+      return;
+    }
+    setResetPassError(null);
+    setIsResettingPass(true);
+    try {
+      const newHash = await hashPassword(cleanPass);
+      await onResetUserPassword(resetPasswordUser.id, newHash);
+      setResetPasswordUser(null);
+      setNewCustomerPass('');
+    } catch {
+      setResetPassError('পাসওয়ার্ড রিসেট করতে সমস্যা হয়েছে! আবার চেষ্টা করুন।');
+    } finally {
+      setIsResettingPass(false);
+    }
   };
 
   // Handle any file selection (PDF, images, docs, etc.) from admin device
@@ -843,13 +882,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             >
               <Plus className="w-4 h-4" />
               <span>+ নতুন সেবা তৈরি</span>
-            </button>
-            <button
-              onClick={onResetDemoData}
-              className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 flex items-center gap-1.5 transition-colors"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">রিসেট</span>
             </button>
             <button
               onClick={onBackToUserView}
@@ -1962,38 +1994,192 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       )}
 
       {/* TAB 7: USERS */}
-      {adminTab === 'users' && (
-        <div className="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-5 md:p-6">
-          <h3 className="font-bold text-base text-slate-900 mb-4">গ্রাহক তালিকা ও ওয়ালেট</h3>
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="bg-slate-50 border-b">
-                <th className="p-3">নাম</th>
-                <th className="p-3">মোবাইল</th>
-                <th className="p-3">ব্যালেন্স</th>
-                <th className="p-3 text-right">সমন্বয়</th>
-              </tr>
-            </thead>
-            <tbody>
-              {users.map((u) => (
-                <tr key={u.id} className="border-b">
-                  <td className="p-3 font-semibold">{u.name}</td>
-                  <td className="p-3 font-mono-nums">{u.phone}</td>
-                  <td className="p-3 font-bold font-mono-nums text-indigo-700">{formatTaka(u.balance)}</td>
-                  <td className="p-3 text-right">
-                    <button
-                      onClick={() => setAdjustingUser(u)}
-                      className="px-2.5 py-1 bg-slate-900 text-white rounded"
-                    >
-                      ব্যালেন্স নিয়ন্ত্রণ
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      {adminTab === 'users' && (() => {
+        const q = userSearchQuery.trim().toLowerCase();
+        const filteredUsers = users.filter((u) => {
+          if (userStatusFilter === 'active' && u.isBlocked) return false;
+          if (userStatusFilter === 'blocked' && !u.isBlocked) return false;
+          if (!q) return true;
+          return (
+            u.name.toLowerCase().includes(q) ||
+            u.phone.toLowerCase().includes(q) ||
+            (u.email || '').toLowerCase().includes(q)
+          );
+        });
+        const blockedCount = users.filter((u) => u.isBlocked).length;
+
+        return (
+          <div className="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-5 md:p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="font-bold text-base text-slate-900">গ্রাহক তালিকা, পাসওয়ার্ড ও ওয়ালেট নিয়ন্ত্রণ</h3>
+                  <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                    মোট {users.length} জন
+                  </span>
+                  {blockedCount > 0 && (
+                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200">
+                      ব্লকড: {blockedCount}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  গ্রাহক খুঁজুন, ব্যালেন্স সমন্বয় করুন, ভুলে যাওয়া পাসওয়ার্ড রিসেট করুন বা অ্যাকাউন্ট ব্লক/আনব্লক করুন
+                </p>
+              </div>
+            </div>
+
+            {/* Search & Status Filter Bar */}
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  value={userSearchQuery}
+                  onChange={(e) => setUserSearchQuery(e.target.value)}
+                  placeholder="গ্রাহকের নাম, মোবাইল নাম্বার বা ইমেইল দিয়ে খুঁজুন..."
+                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 focus:border-indigo-500 outline-none text-xs"
+                />
+              </div>
+
+              <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setUserStatusFilter('all')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                    userStatusFilter === 'all' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
+                  }`}
+                >
+                  সবাই ({users.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUserStatusFilter('active')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                    userStatusFilter === 'active' ? 'bg-white text-emerald-700 shadow-2xs' : 'text-slate-600'
+                  }`}
+                >
+                  সক্রিয় ({users.length - blockedCount})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUserStatusFilter('blocked')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                    userStatusFilter === 'blocked' ? 'bg-white text-rose-700 shadow-2xs' : 'text-slate-600'
+                  }`}
+                >
+                  ব্লক করা ({blockedCount})
+                </button>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto rounded-xl border border-slate-200">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                    <th className="p-3 font-bold">নাম ও পরিচয়</th>
+                    <th className="p-3 font-bold">মোবাইল</th>
+                    <th className="p-3 font-bold">অবস্থা</th>
+                    <th className="p-3 font-bold">ব্যালেন্স</th>
+                    <th className="p-3 font-bold text-right">নিয়ন্ত্রণ</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredUsers.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="p-6 text-center text-slate-400">
+                        কোনো গ্রাহক পাওয়া যায়নি।
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredUsers.map((u) => {
+                      const isPrimaryAdmin = u.role === 'admin' || u.phone === '01844868379';
+                      return (
+                        <tr
+                          key={u.id}
+                          className={`transition-colors ${
+                            u.isBlocked ? 'bg-rose-50/40' : 'hover:bg-slate-50/70'
+                          }`}
+                        >
+                          <td className="p-3">
+                            <div className="flex items-center gap-2">
+                              <span className="font-bold text-slate-900">{u.name}</span>
+                              {isPrimaryAdmin && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold border border-amber-200">
+                                  ADMIN
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-[11px] text-slate-500 block">{u.email}</span>
+                          </td>
+                          <td className="p-3 font-mono-nums font-semibold text-slate-700">
+                            {u.phone}
+                          </td>
+                          <td className="p-3">
+                            {u.isBlocked ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700 border border-rose-200">
+                                <Ban className="w-3 h-3" />
+                                <span>ব্লকড</span>
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 border border-emerald-200">
+                                <CheckCircle2 className="w-3 h-3" />
+                                <span>সক্রিয়</span>
+                              </span>
+                            )}
+                          </td>
+                          <td className="p-3 font-bold font-mono-nums text-indigo-700">
+                            {formatTaka(u.balance)}
+                          </td>
+                          <td className="p-3">
+                            <div className="flex flex-wrap items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setAdjustingUser(u)}
+                                className="px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-[11px] font-bold transition-colors"
+                              >
+                                ব্যালেন্স
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setResetPasswordUser(u);
+                                  setNewCustomerPass('');
+                                  setShowResetPass(false);
+                                  setResetPassError(null);
+                                }}
+                                className="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 transition-colors"
+                                title="নতুন পাসওয়ার্ড সেট করে দিন"
+                              >
+                                <KeyRound className="w-3 h-3" />
+                                <span>পাসওয়ার্ড</span>
+                              </button>
+                              {!isPrimaryAdmin && (
+                                <button
+                                  type="button"
+                                  onClick={() => onToggleBlockUser(u.id, !u.isBlocked)}
+                                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 border transition-colors ${
+                                    u.isBlocked
+                                      ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200'
+                                      : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'
+                                  }`}
+                                >
+                                  <Ban className="w-3 h-3" />
+                                  <span>{u.isBlocked ? 'আনব্লক' : 'ব্লক'}</span>
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* TAB 8: SETTINGS */}
       {adminTab === 'settings' && (
@@ -2308,6 +2494,31 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             <Save className="w-4 h-4" />
             <span>সব সেটিংস সংরক্ষণ করুন</span>
           </button>
+
+          {/* Admin Account Security & Password Change */}
+          <div className="p-4 rounded-xl bg-indigo-50/70 border border-indigo-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                <ShieldAlert className="w-5 h-5" />
+              </div>
+              <div>
+                <h4 className="font-bold text-slate-900 text-xs sm:text-sm">
+                  এডমিন অ্যাকাউন্ট নিরাপত্তা ও পাসওয়ার্ড
+                </h4>
+                <p className="text-[11px] text-slate-600">
+                  আপনার এডমিন লগইন পাসওয়ার্ড নিরাপদ রাখতে যেকোনো সময় পরিবর্তন করতে পারবেন
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenChangePassword}
+              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs flex items-center gap-1.5 shrink-0 shadow-xs"
+            >
+              <KeyRound className="w-4 h-4" />
+              <span>এডমিন পাসওয়ার্ড পরিবর্তন</span>
+            </button>
+          </div>
         </div>
       )}
 
@@ -3762,6 +3973,75 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   }`}
                 >
                   {adjustType === 'add' ? 'যোগ করুন' : 'কর্তন করুন'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ADMIN RESET CUSTOMER PASSWORD MODAL */}
+      {resetPasswordUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-6 text-slate-800 shadow-2xl border border-slate-200 animate-in fade-in zoom-in duration-150">
+            <div className="flex items-center gap-2.5 mb-2">
+              <div className="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
+                <KeyRound className="w-5 h-5" />
+              </div>
+              <div>
+                <h4 className="font-bold text-base text-slate-900 leading-tight">পাসওয়ার্ড রিসেট</h4>
+                <p className="text-[11px] text-slate-500">
+                  {resetPasswordUser.name} ({resetPasswordUser.phone})
+                </p>
+              </div>
+            </div>
+
+            {resetPassError && (
+              <div className="mb-3 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">
+                {resetPassError}
+              </div>
+            )}
+
+            <form onSubmit={handleResetCustomerPassword} className="space-y-3 text-xs mt-3">
+              <div>
+                <label className="block text-slate-700 mb-1 font-semibold">
+                  গ্রাহকের জন্য নতুন পাসওয়ার্ড দিন
+                </label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                  <input
+                    type={showResetPass ? 'text' : 'password'}
+                    required
+                    minLength={4}
+                    value={newCustomerPass}
+                    onChange={(e) => setNewCustomerPass(e.target.value)}
+                    placeholder="কমপক্ষে ৪ অক্ষরের পাসওয়ার্ড"
+                    className="w-full pl-9 pr-10 py-2.5 border border-slate-200 focus:border-indigo-500 rounded-xl font-medium outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowResetPass((v) => !v)}
+                    className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600"
+                  >
+                    {showResetPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setResetPasswordUser(null)}
+                  className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 rounded-xl font-semibold text-slate-700"
+                >
+                  বাতিল
+                </button>
+                <button
+                  type="submit"
+                  disabled={isResettingPass}
+                  className="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white rounded-xl font-bold transition-colors"
+                >
+                  {isResettingPass ? 'সংরক্ষণ হচ্ছে...' : 'নতুন পাসওয়ার্ড সেট'}
                 </button>
               </div>
             </form>

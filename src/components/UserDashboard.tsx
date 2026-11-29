@@ -1,5 +1,5 @@
 import React from 'react';
-import { Wallet, Plus, Zap, Tag, History, Smartphone, FileText, LogOut, ExternalLink, Headphones } from 'lucide-react';
+import { Wallet, Plus, Zap, Tag, History, Smartphone, FileText, LogOut, ExternalLink, Headphones, KeyRound } from 'lucide-react';
 import {
   User,
   DriveOffer,
@@ -59,6 +59,7 @@ interface UserDashboardProps {
     trxId: string;
   }) => void;
   onViewReceipt: (item: RechargeRequest | AddMoneyRequest | NidOrderRequest) => void;
+  onOpenChangePassword: () => void;
   onLogout: () => void;
 }
 
@@ -79,6 +80,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   onOrderNidService,
   onAddMoneySubmit,
   onViewReceipt,
+  onOpenChangePassword,
   onLogout,
 }) => {
   const isDedicatedNidOrderPage = activeTab === 'nid-services' && Boolean(selectedNidServiceId);
@@ -291,6 +293,15 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
             <span>হোয়াটসঅ্যাপে চ্যাট</span>
             <ExternalLink className="w-3.5 h-3.5" />
           </a>
+
+          <button
+            type="button"
+            onClick={onOpenChangePassword}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition-colors"
+          >
+            <KeyRound className="w-4 h-4" />
+            <span>পাসওয়ার্ড পরিবর্তন</span>
+          </button>
 
           <button
             type="button"

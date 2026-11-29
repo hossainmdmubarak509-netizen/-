@@ -30,6 +30,7 @@ interface SideMenuDrawerProps {
   whatsappNumber: string;
   onSelectTab: (tab: CustomerTab) => void;
   onSelectDigitalService: (serviceId: string) => void;
+  onOpenChangePassword: () => void;
   onLogout: () => void;
 }
 
@@ -43,6 +44,7 @@ export const SideMenuDrawer: React.FC<SideMenuDrawerProps> = ({
   whatsappNumber,
   onSelectTab,
   onSelectDigitalService,
+  onOpenChangePassword,
   onLogout,
 }) => {
   if (!isOpen) return null;
@@ -273,6 +275,18 @@ export const SideMenuDrawer: React.FC<SideMenuDrawerProps> = ({
           >
             <span>হোয়াটসঅ্যাপ হেল্পলাইন ({whatsappNumber})</span>
           </a>
+
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onOpenChangePassword();
+            }}
+            className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition-colors"
+          >
+            <KeyRound className="w-3.5 h-3.5" />
+            <span>পাসওয়ার্ড পরিবর্তন</span>
+          </button>
 
           <button
             onClick={() => {

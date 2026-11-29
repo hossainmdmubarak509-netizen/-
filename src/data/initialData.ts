@@ -87,28 +87,8 @@ export const INITIAL_USERS: User[] = [
     email: 'admin@telecomportal.bd',
     role: 'admin',
     balance: 50000.00,
-    password: 'mnb229Am',
+    isBlocked: false,
     createdAt: new Date(Date.now() - 86400000 * 30).toISOString(),
-  },
-  {
-    id: 'user-demo-customer',
-    name: 'টেস্ট কাস্টমার',
-    phone: '01624488010',
-    email: 'customer@telecom.bd',
-    role: 'user',
-    balance: 850.00,
-    password: 'mnb229Am',
-    createdAt: new Date(Date.now() - 86400000 * 2).toISOString(),
-  },
-  {
-    id: 'user-1',
-    name: 'মোঃ রহিম চৌধুরী',
-    phone: '01712345678',
-    email: 'rahim@example.com',
-    role: 'user',
-    balance: 450.00,
-    password: 'mnb229Am',
-    createdAt: new Date(Date.now() - 86400000 * 5).toISOString(),
   },
 ];
 
@@ -254,104 +234,11 @@ export const INITIAL_OFFERS: DriveOffer[] = [
   },
 ];
 
-export const INITIAL_ADD_MONEY_REQUESTS: AddMoneyRequest[] = [
-  {
-    id: 'am-101',
-    userId: 'user-1',
-    userName: 'মোঃ রহিম চৌধুরী',
-    userPhone: '01712345678',
-    method: 'bKash',
-    senderNumber: '01712345678',
-    amount: 500,
-    trxId: 'BL7K92MD',
-    status: 'approved',
-    timestamp: new Date(Date.now() - 3600000 * 4).toISOString(),
-    completedAt: new Date(Date.now() - 3600000 * 3.8).toISOString(),
-    adminNote: 'অ্যাডমিন কর্তৃক ভেরিফাইড ও ব্যালেন্স যুক্ত হয়েছে',
-  },
-  {
-    id: 'am-102',
-    userId: 'user-1',
-    userName: 'মোঃ রহিম চৌধুরী',
-    userPhone: '01712345678',
-    method: 'Nagad',
-    senderNumber: '01712345678',
-    amount: 300,
-    trxId: '98HJ2K5A',
-    status: 'pending',
-    timestamp: new Date(Date.now() - 1800000).toISOString(),
-  },
-];
+export const INITIAL_ADD_MONEY_REQUESTS: AddMoneyRequest[] = [];
 
-export const INITIAL_RECHARGE_REQUESTS: RechargeRequest[] = [
-  {
-    id: 'rc-101',
-    userId: 'user-1',
-    userName: 'মোঃ রহিম চৌধুরী',
-    userPhone: '01712345678',
-    type: 'recharge',
-    operator: 'GP',
-    targetPhone: '01711223344',
-    simType: 'Prepaid',
-    amount: 50,
-    status: 'completed',
-    timestamp: new Date(Date.now() - 7200000).toISOString(),
-    completedAt: new Date(Date.now() - 7080000).toISOString(),
-    trxId: 'RCGP48921',
-  },
-  {
-    id: 'rc-102',
-    userId: 'user-1',
-    userName: 'মোঃ রহিম চৌধুরী',
-    userPhone: '01712345678',
-    type: 'drive_offer',
-    operator: 'Banglalink',
-    targetPhone: '01922334455',
-    simType: 'Prepaid',
-    amount: 460,
-    offerTitle: '50 GB ধামাকা ইন্টারনেট (30 দিন)',
-    status: 'pending',
-    timestamp: new Date(Date.now() - 1200000).toISOString(),
-    trxId: 'DRBL99420',
-  },
-];
+export const INITIAL_RECHARGE_REQUESTS: RechargeRequest[] = [];
 
-export const INITIAL_NID_ORDERS: NidOrderRequest[] = [
-  {
-    id: 'nid-101',
-    userId: 'user-1',
-    userName: 'মোঃ রহিম চৌধুরী',
-    userPhone: '01712345678',
-    serviceType: 'nid_pdf',
-    serviceTitle: 'NID PDF কপি অর্ডার',
-    fee: 100,
-    name: 'মোঃ রহিম চৌধুরী',
-    nidNumber: '19952691234567890',
-    dateOfBirth: '1995-04-12',
-    upazila: 'মিরপুর',
-    district: 'ঢাকা',
-    status: 'completed',
-    timestamp: new Date(Date.now() - 86400000).toISOString(),
-    completedAt: new Date(Date.now() - 82800000).toISOString(),
-    trxId: 'NIDPDF8842',
-    deliveryFileUrl: '#',
-    deliveryNote: 'আপনার অফিসিয়াল NID PDF প্রস্তুত। ডাউনলোড করুন।',
-  },
-  {
-    id: 'nid-102',
-    userId: 'user-1',
-    userName: 'মোঃ রহিম চৌধুরী',
-    userPhone: '01712345678',
-    serviceType: 'server_copy',
-    serviceTitle: 'সার্ভার কপি অর্ডার',
-    fee: 50,
-    nidNumber: '6412345678',
-    dateOfBirth: '1998-11-20',
-    status: 'pending',
-    timestamp: new Date(Date.now() - 3600000).toISOString(),
-    trxId: 'NIDSRV9912',
-  },
-];
+export const INITIAL_NID_ORDERS: NidOrderRequest[] = [];
 
 export const INITIAL_SETTINGS: AppSettings = {
   noticeText: 'জরুরী ঘোষণা: দ্রুত ফ্লেক্সিলোড, স্পেশাল ড্রাইভ অফার এবং NID PDF/সার্ভার কপির জন্য ওয়ালেটে টাকা অ্যাড করুন। যেকোনো প্রয়োজনে এডমিন হোয়াটসঅ্যাপ হেল্পলাইন: +8801844868379 এ যোগাযোগ করুন।',
@@ -388,41 +275,4 @@ export const INITIAL_SETTINGS: AppSettings = {
   whatsappNumber: '+8801844868379',
 };
 
-export const INITIAL_NOTIFICATIONS: AdminNotification[] = [
-  {
-    id: 'notif-1',
-    type: 'drive_offer',
-    title: 'নতুন ড্রাইভ অফার অর্ডার!',
-    message: 'মোঃ রহিম চৌধুরী (01712345678) ৫০ জিবি ইন্টারনেট অফার অর্ডার করেছেন।',
-    amount: 549,
-    customerName: 'মোঃ রহিম চৌধুরী',
-    customerPhone: '01712345678',
-    targetRefId: 'rc-102',
-    timestamp: new Date(Date.now() - 15 * 60000).toISOString(),
-    read: false,
-  },
-  {
-    id: 'notif-2',
-    type: 'nid_order',
-    title: 'নতুন সার্ভার কপি অর্ডার!',
-    message: 'মোঃ রহিম চৌধুরী (01712345678) সার্ভার কপি অর্ডার সাবমিট করেছেন। NID: 6412345678',
-    amount: 50,
-    customerName: 'মোঃ রহিম চৌধুরী',
-    customerPhone: '01712345678',
-    targetRefId: 'nid-102',
-    timestamp: new Date(Date.now() - 45 * 60000).toISOString(),
-    read: false,
-  },
-  {
-    id: 'notif-3',
-    type: 'add_money',
-    title: 'নতুন অ্যাড মানি রিকোয়েস্ট!',
-    message: 'মোছাঃ ফাতেমা বেগম (01898765432) bKash দিয়ে ৳১,০০০ যোগ করার রিকোয়েস্ট পাঠিয়েছেন।',
-    amount: 1000,
-    customerName: 'মোছাঃ ফাতেমা বেগম',
-    customerPhone: '01898765432',
-    targetRefId: 'am-102',
-    timestamp: new Date(Date.now() - 120 * 60000).toISOString(),
-    read: true,
-  },
-];
+export const INITIAL_NOTIFICATIONS: AdminNotification[] = [];

@@ -74,6 +74,7 @@
         "role": { "type": "string", "enum": ["user", "admin"] },
         "balance": { "type": "number" },
         "passwordHash": { "type": "string", "maxLength": 128 },
+        "isBlocked": { "type": "boolean" },
         "createdAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "name", "phone", "email", "role", "balance", "createdAt"]

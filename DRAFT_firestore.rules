@@ -135,7 +135,7 @@ service cloud.firestore {
 
     function isValidPortalUser(data) {
       return data.keys().hasAll(['id', 'name', 'phone', 'email', 'role', 'balance', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'name', 'phone', 'email', 'role', 'balance', 'passwordHash', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'name', 'phone', 'email', 'role', 'balance', 'passwordHash', 'isBlocked', 'createdAt']) &&
         isValidId(data.id) &&
         isStr(data.name, 1, 150) &&
         isStr(data.phone, 5, 30) &&
@@ -143,6 +143,7 @@ service cloud.firestore {
         data.role in ['user', 'admin'] &&
         isNum(data.balance, 0, 100000000) &&
         (!('passwordHash' in data) || isStr(data.passwordHash, 16, 128)) &&
+        (!('isBlocked' in data) || data.isBlocked is bool) &&
         isStr(data.createdAt, 1, 64);
     }
 
@@ -325,7 +326,7 @@ service cloud.firestore {
         incoming().phone == existing().phone &&
         incoming().createdAt == existing().createdAt &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'name', 'email', 'balance', 'role', 'passwordHash'
+          'name', 'email', 'balance', 'role', 'passwordHash', 'isBlocked'
         ]);
       allow delete: if isValidId(userId) && existing() is map;
     }

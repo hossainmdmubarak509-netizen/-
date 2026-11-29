@@ -98,13 +98,6 @@ export const AddMoneyTab: React.FC<AddMoneyTabProps> = ({
     setTrxId('');
   };
 
-  const handleGenerateSampleTrx = () => {
-    const chars = '0123456789ABCDEFGHJKLMNPQRSTUVWXYZ';
-    let res = '';
-    for (let i = 0; i < 8; i++) res += chars.charAt(Math.floor(Math.random() * chars.length));
-    setTrxId(res);
-  };
-
   return (
     <div className="space-y-6">
       
@@ -246,18 +239,9 @@ export const AddMoneyTab: React.FC<AddMoneyTabProps> = ({
           </div>
 
           <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="block text-xs font-semibold text-slate-700">
-                ট্রানজেকশন আইডি (TrxID)
-              </label>
-              <button
-                type="button"
-                onClick={handleGenerateSampleTrx}
-                className="text-[11px] text-indigo-600 hover:underline font-semibold"
-              >
-                + টেস্ট TrxID অটো-জেনারেট
-              </button>
-            </div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              ট্রানজেকশন আইডি (TrxID)
+            </label>
             <input
               type="text"
               required

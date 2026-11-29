@@ -10,6 +10,8 @@ import {
   Sparkles,
   LogIn,
   UserPlus,
+  HelpCircle,
+  MessageCircle,
 } from 'lucide-react';
 import { User } from '../types/telecom';
 import { isValidBdPhone } from '../utils/telecomUtils';
@@ -18,11 +20,13 @@ import { hashPassword, verifyUserPassword } from '../utils/passwordHelper';
 interface AuthSectionProps {
   onLogin: (user: User, openAdmin?: boolean) => void;
   availableUsers: User[];
+  whatsappNumber?: string;
 }
 
 export const AuthSection: React.FC<AuthSectionProps> = ({
   onLogin,
   availableUsers,
+  whatsappNumber = '+8801844868379',
 }) => {
   const [authMode, setAuthMode] = useState<'login' | 'register'>('register');
 
@@ -30,6 +34,8 @@ export const AuthSection: React.FC<AuthSectionProps> = ({
   const [loginPhone, setLoginPhone] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [showLoginPassword, setShowLoginPassword] = useState(false);
+  const [showForgotHelp, setShowForgotHelp] = useState(false);
+  const [forgotPhone, setForgotPhone] = useState('');
 
   // Register form state
   const [regName, setRegName] = useState('');
@@ -58,11 +64,21 @@ export const AuthSection: React.FC<AuthSectionProps> = ({
       return;
     }
 
-    // 1. Check Admin Credentials: 01844868379 / mnb229Am
+    // 1. Check Admin Credentials: verify persisted passwordHash if set, otherwise bootstrap once
     if (cleanPhone === '01844868379') {
+      const existingAdmin = availableUsers.find((u) => u.phone === '01844868379');
+      if (existingAdmin?.passwordHash) {
+        const ok = await verifyUserPassword(cleanPassword, existingAdmin);
+        if (!ok) {
+          setError('এডমিন পাসওয়ার্ড সঠিক নয়!');
+          return;
+        }
+        onLogin({ ...existingAdmin, role: 'admin' }, true);
+        return;
+      }
+
       if (cleanPassword === 'mnb229Am') {
-        const existingAdmin = availableUsers.find((u) => u.phone === '01844868379');
-        const passwordHash = existingAdmin?.passwordHash || (await hashPassword('mnb229Am'));
+        const passwordHash = await hashPassword(cleanPassword);
         const adminUser: User = existingAdmin
           ? { ...existingAdmin, role: 'admin', passwordHash }
           : {
@@ -83,34 +99,15 @@ export const AuthSection: React.FC<AuthSectionProps> = ({
       }
     }
 
-    // 2. Check Customer Demo Credentials: 01624488010 / mnb229Am
-    if (cleanPhone === '01624488010') {
-      if (cleanPassword === 'mnb229Am') {
-        const existingDemo = availableUsers.find((u) => u.phone === '01624488010');
-        const passwordHash = existingDemo?.passwordHash || (await hashPassword('mnb229Am'));
-        const demoCustomer: User = existingDemo
-          ? { ...existingDemo, passwordHash }
-          : {
-              id: 'user-demo-customer',
-              name: 'টেস্ট কাস্টমার',
-              phone: '01624488010',
-              email: 'customer@telecom.bd',
-              role: 'user',
-              balance: 850.0,
-              passwordHash,
-              createdAt: new Date().toISOString(),
-            };
-        onLogin(demoCustomer, false);
-        return;
-      } else {
-        setError('পাসওয়ার্ড সঠিক নয়! সঠিক পাসওয়ার্ড mnb229Am দিন।');
-        return;
-      }
-    }
-
-    // 3. Check Other existing users registered in Firestore
+    // 2. Check existing customer/user accounts registered in Firestore
     const matchedUser = availableUsers.find((u) => u.phone === cleanPhone);
     if (matchedUser) {
+      if (matchedUser.isBlocked) {
+        setError(
+          'আপনার অ্যাকাউন্টটি সাময়িকভাবে ব্লক করা হয়েছে। বিস্তারিত জানতে এডমিনের সাথে যোগাযোগ করুন।'
+        );
+        return;
+      }
       const ok = await verifyUserPassword(cleanPassword, matchedUser);
       if (!ok) {
         setError('পাসওয়ার্ড ভুল হয়েছে! পুনরায় চেষ্টা করুন।');
@@ -138,8 +135,8 @@ export const AuthSection: React.FC<AuthSectionProps> = ({
       return;
     }
 
-    if (!regPassword.trim() || regPassword.trim().length < 4) {
-      setError('কমপক্ষে ৪ ডিজিটের পাসওয়ার্ড দিন।');
+    if (regPhone.trim() === '01844868379') {
+      setError('এই নাম্বারটি সংরক্ষিত! অনুগ্রহ করে আপনার নিজস্ব মোবাইল নাম্বার দিন।');
       return;
     }
 
@@ -147,6 +144,11 @@ export const AuthSection: React.FC<AuthSectionProps> = ({
     const existing = availableUsers.find((u) => u.phone === regPhone.trim());
     if (existing) {
       setError('এই মোবাইল নাম্বারে ইতোমধ্যে একাউন্ট খোলা আছে! অনুগ্রহ করে লগইন করুন।');
+      return;
+    }
+
+    if (!regPassword.trim() || regPassword.trim().length < 4) {
+      setError('কমপক্ষে ৪ ডিজিটের পাসওয়ার্ড দিন।');
       return;
     }
 
@@ -161,11 +163,20 @@ export const AuthSection: React.FC<AuthSectionProps> = ({
       passwordHash,
       role: 'user',
       balance: 0.0,
+      isBlocked: false,
       createdAt: new Date().toISOString(),
     };
 
     onLogin(newUser, false);
   };
+
+  const cleanWhatsapp = whatsappNumber.replace(/[^0-9]/g, '') || '8801844868379';
+  const forgotTargetPhone = (forgotPhone || loginPhone).trim();
+  const forgotWhatsappUrl = `https://wa.me/${cleanWhatsapp}?text=${encodeURIComponent(
+    `আসসালামু আলাইকুম এডমিন, আমি আমার একাউন্টের পাসওয়ার্ড ভুলে গেছি। আমার মোবাইল নাম্বার: ${
+      forgotTargetPhone || '(নাম্বার লিখুন)'
+    }। অনুগ্রহ করে পাসওয়ার্ড রিসেট করে দিন।`
+  )}`;
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-100 via-indigo-50/60 to-slate-100 flex items-center justify-center p-4">
@@ -247,9 +258,22 @@ export const AuthSection: React.FC<AuthSectionProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                পাসওয়ার্ড
-              </label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-xs font-semibold text-slate-700">
+                  পাসওয়ার্ড
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowForgotHelp((prev) => !prev);
+                    if (!forgotPhone && loginPhone) setForgotPhone(loginPhone);
+                  }}
+                  className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-700 flex items-center gap-1"
+                >
+                  <HelpCircle className="w-3 h-3" />
+                  <span>পাসওয়ার্ড ভুলে গেছেন?</span>
+                </button>
+              </div>
               <div className="relative">
                 <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
                 <input
@@ -269,6 +293,30 @@ export const AuthSection: React.FC<AuthSectionProps> = ({
                 </button>
               </div>
             </div>
+
+            {showForgotHelp && (
+              <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200/80 space-y-2.5 text-xs">
+                <p className="text-amber-900 font-semibold leading-relaxed">
+                  আপনার নিবন্ধিত মোবাইল নাম্বার দিয়ে সরাসরি এডমিনের হোয়াটসঅ্যাপে মেসেজ করুন — এডমিন যাচাই করে নতুন পাসওয়ার্ড সেট করে দেবেন।
+                </p>
+                <input
+                  type="tel"
+                  value={forgotPhone}
+                  onChange={(e) => setForgotPhone(e.target.value)}
+                  placeholder="আপনার নিবন্ধিত মোবাইল নাম্বার (যেমন: 017...)"
+                  className="w-full px-3 py-2 rounded-lg border border-amber-200 bg-white text-xs font-mono-nums outline-none focus:border-indigo-500"
+                />
+                <a
+                  href={forgotWhatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-[#25D366] hover:bg-[#20ba59] text-white font-bold text-xs transition-colors"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  <span>হোয়াটসঅ্যাপে পাসওয়ার্ড রিসেট চান</span>
+                </a>
+              </div>
+            )}
 
             <button
               type="submit"

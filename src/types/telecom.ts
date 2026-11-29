@@ -47,6 +47,7 @@ export interface User {
   balance: number;
   password?: string;
   passwordHash?: string;
+  isBlocked?: boolean;
   createdAt: string;
 }
 
