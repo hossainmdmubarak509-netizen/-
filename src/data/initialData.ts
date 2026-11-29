@@ -266,6 +266,7 @@ export const INITIAL_ADD_MONEY_REQUESTS: AddMoneyRequest[] = [
     trxId: 'BL7K92MD',
     status: 'approved',
     timestamp: new Date(Date.now() - 3600000 * 4).toISOString(),
+    completedAt: new Date(Date.now() - 3600000 * 3.8).toISOString(),
     adminNote: 'অ্যাডমিন কর্তৃক ভেরিফাইড ও ব্যালেন্স যুক্ত হয়েছে',
   },
   {
@@ -295,6 +296,7 @@ export const INITIAL_RECHARGE_REQUESTS: RechargeRequest[] = [
     amount: 50,
     status: 'completed',
     timestamp: new Date(Date.now() - 7200000).toISOString(),
+    completedAt: new Date(Date.now() - 7080000).toISOString(),
     trxId: 'RCGP48921',
   },
   {

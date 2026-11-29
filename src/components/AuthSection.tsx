@@ -20,7 +20,10 @@ interface AuthSectionProps {
   availableUsers: User[];
 }
 
-export const AuthSection: React.FC<AuthSectionProps> = ({ onLogin, availableUsers }) => {
+export const AuthSection: React.FC<AuthSectionProps> = ({
+  onLogin,
+  availableUsers,
+}) => {
   const [authMode, setAuthMode] = useState<'login' | 'register'>('register');
 
   // Login form state
@@ -175,9 +178,9 @@ export const AuthSection: React.FC<AuthSectionProps> = ({ onLogin, availableUser
             <div className="w-12 h-12 bg-gradient-to-br from-indigo-600 to-purple-600 text-white rounded-2xl mx-auto flex items-center justify-center mb-3 shadow-md">
               <Sparkles className="w-6 h-6" />
             </div>
-            <h2 className="text-xl md:text-2xl font-extrabold text-slate-900 tracking-tight">
+            <h1 className="text-xl md:text-2xl font-extrabold text-slate-900 tracking-tight">
               টেলিকম ও ডিজিটাল সেবা পোর্টাল
-            </h2>
+            </h1>
             <p className="text-xs sm:text-sm text-slate-500 mt-1">
               সেবা ব্যবহার করতে আপনার নতুন একাউন্ট খুলুন অথবা লগইন করুন
             </p>

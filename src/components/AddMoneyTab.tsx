@@ -310,10 +310,18 @@ export const AddMoneyTab: React.FC<AddMoneyTabProps> = ({
                       <span className="text-slate-400">·</span>
                       <span className="font-mono-nums text-slate-600">{req.senderNumber}</span>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2 mt-0.5 text-[11px] text-slate-400">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-0.5 text-[11px] text-slate-500">
                       <span className="font-mono-nums">TrxID: {req.trxId}</span>
                       <span>·</span>
-                      <span>{formatDateTime(req.timestamp)}</span>
+                      <span>রিকোয়েস্ট: {formatDateTime(req.timestamp)}</span>
+                      {req.completedAt && (req.status === 'approved' || isRejected) && (
+                        <>
+                          <span>·</span>
+                          <span className={`font-semibold ${isRejected ? 'text-rose-600' : 'text-emerald-700'}`}>
+                            {isRejected ? 'বাতিল:' : 'অনুমোদন:'} {formatDateTime(req.completedAt)}
+                          </span>
+                        </>
+                      )}
                       {req.pdfFileName && (
                         <>
                           <span>·</span>

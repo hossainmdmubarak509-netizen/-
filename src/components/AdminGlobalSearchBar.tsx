@@ -32,6 +32,7 @@ interface UnifiedOrderResult {
   amount: number;
   status: 'pending' | 'completed' | 'approved' | 'rejected';
   timestamp: string;
+  completedAt?: string;
   targetTab: 'nid-orders' | 'drive-orders' | 'recharges' | 'add-money';
 }
 
@@ -90,6 +91,7 @@ export const AdminGlobalSearchBar: React.FC<AdminGlobalSearchBarProps> = ({
           amount: o.fee,
           status: o.status,
           timestamp: o.timestamp,
+          completedAt: o.completedAt,
           targetTab: 'nid-orders',
         });
       }
@@ -123,6 +125,7 @@ export const AdminGlobalSearchBar: React.FC<AdminGlobalSearchBarProps> = ({
           amount: r.amount,
           status: r.status,
           timestamp: r.timestamp,
+          completedAt: r.completedAt,
           targetTab: isDrive ? 'drive-orders' : 'recharges',
         });
       }
@@ -152,6 +155,7 @@ export const AdminGlobalSearchBar: React.FC<AdminGlobalSearchBarProps> = ({
           amount: a.amount,
           status: a.status,
           timestamp: a.timestamp,
+          completedAt: a.completedAt,
           targetTab: 'add-money',
         });
       }
@@ -320,7 +324,21 @@ export const AdminGlobalSearchBar: React.FC<AdminGlobalSearchBarProps> = ({
                             <Copy className="w-3 h-3" />
                           )}
                         </button>
-                        <span className="text-slate-400">{formatDateTime(item.timestamp)}</span>
+                        <span className="text-slate-500">অর্ডার: {formatDateTime(item.timestamp)}</span>
+                        {item.completedAt && item.status !== 'pending' && (
+                          <span
+                            className={`font-semibold ${
+                              item.status === 'rejected' ? 'text-rose-600' : 'text-emerald-700'
+                            }`}
+                          >
+                            {item.status === 'rejected'
+                              ? 'বাতিল:'
+                              : item.status === 'approved'
+                              ? 'অনুমোদন:'
+                              : 'ডেলিভারি:'}{' '}
+                            {formatDateTime(item.completedAt)}
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>

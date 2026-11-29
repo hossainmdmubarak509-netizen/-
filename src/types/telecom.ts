@@ -78,6 +78,7 @@ export interface AddMoneyRequest {
   trxId: string;
   status: 'pending' | 'approved' | 'rejected';
   timestamp: string;
+  completedAt?: string;
   adminNote?: string;
   pdfFileId?: string;
   pdfFileName?: string;

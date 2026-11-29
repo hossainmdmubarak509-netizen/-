@@ -264,8 +264,14 @@ export default function App() {
         if (snap.exists()) {
           const data = snap.data() as Partial<AppSettings>;
           setSettings({
-            ...INITIAL_SETTINGS,
-            ...data,
+            noticeText: data.noticeText ?? INITIAL_SETTINGS.noticeText,
+            noticeEnabled: data.noticeEnabled ?? INITIAL_SETTINGS.noticeEnabled,
+            popupNoticeId: data.popupNoticeId ?? INITIAL_SETTINGS.popupNoticeId,
+            popupNoticeTitle: data.popupNoticeTitle ?? INITIAL_SETTINGS.popupNoticeTitle,
+            popupNoticeText: data.popupNoticeText ?? INITIAL_SETTINGS.popupNoticeText,
+            popupNoticeEnabled: data.popupNoticeEnabled ?? INITIAL_SETTINGS.popupNoticeEnabled,
+            popupNoticeSentAt: data.popupNoticeSentAt ?? INITIAL_SETTINGS.popupNoticeSentAt,
+            whatsappNumber: data.whatsappNumber ?? INITIAL_SETTINGS.whatsappNumber,
             paymentNumbers: {
               ...INITIAL_SETTINGS.paymentNumbers,
               ...(data.paymentNumbers || {}),
@@ -899,7 +905,10 @@ export default function App() {
     if (!req) return;
 
     try {
-      await updateDoc(doc(db, 'add_money_requests', requestId), { status: 'approved' });
+      await updateDoc(doc(db, 'add_money_requests', requestId), {
+        status: 'approved',
+        completedAt: new Date().toISOString(),
+      });
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `add_money_requests/${requestId}`);
     }
@@ -942,6 +951,7 @@ export default function App() {
 
     const updatePayload = sanitizeForFirestore({
       status: 'rejected',
+      completedAt: req?.completedAt || new Date().toISOString(),
       adminNote: reason?.trim() || req?.adminNote || 'অ্যাড মানি রিকোয়েস্ট বাতিল করা হয়েছে।',
       pdfFileId,
       pdfFileName: pdfFileName || req?.pdfFileName,
@@ -1132,8 +1142,14 @@ export default function App() {
   // Admin Actions: Update Settings
   const handleUpdateSettings = async (newSettings: Partial<AppSettings>) => {
     const merged: AppSettings = sanitizeForFirestore({
-      ...settings,
-      ...newSettings,
+      noticeText: newSettings.noticeText ?? settings.noticeText,
+      noticeEnabled: newSettings.noticeEnabled ?? settings.noticeEnabled,
+      popupNoticeId: newSettings.popupNoticeId ?? settings.popupNoticeId,
+      popupNoticeTitle: newSettings.popupNoticeTitle ?? settings.popupNoticeTitle,
+      popupNoticeText: newSettings.popupNoticeText ?? settings.popupNoticeText,
+      popupNoticeEnabled: newSettings.popupNoticeEnabled ?? settings.popupNoticeEnabled,
+      popupNoticeSentAt: newSettings.popupNoticeSentAt ?? settings.popupNoticeSentAt,
+      whatsappNumber: newSettings.whatsappNumber ?? settings.whatsappNumber,
       paymentNumbers: {
         ...settings.paymentNumbers,
         ...(newSettings.paymentNumbers || {}),
@@ -1287,8 +1303,14 @@ export default function App() {
     if (settingsRes && settingsRes.exists()) {
       const data = settingsRes.data() as Partial<AppSettings>;
       setSettings({
-        ...INITIAL_SETTINGS,
-        ...data,
+        noticeText: data.noticeText ?? INITIAL_SETTINGS.noticeText,
+        noticeEnabled: data.noticeEnabled ?? INITIAL_SETTINGS.noticeEnabled,
+        popupNoticeId: data.popupNoticeId ?? INITIAL_SETTINGS.popupNoticeId,
+        popupNoticeTitle: data.popupNoticeTitle ?? INITIAL_SETTINGS.popupNoticeTitle,
+        popupNoticeText: data.popupNoticeText ?? INITIAL_SETTINGS.popupNoticeText,
+        popupNoticeEnabled: data.popupNoticeEnabled ?? INITIAL_SETTINGS.popupNoticeEnabled,
+        popupNoticeSentAt: data.popupNoticeSentAt ?? INITIAL_SETTINGS.popupNoticeSentAt,
+        whatsappNumber: data.whatsappNumber ?? INITIAL_SETTINGS.whatsappNumber,
         paymentNumbers: {
           ...INITIAL_SETTINGS.paymentNumbers,
           ...(data.paymentNumbers || {}),

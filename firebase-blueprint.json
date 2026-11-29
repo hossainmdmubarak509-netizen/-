@@ -93,6 +93,7 @@
         "trxId": { "type": "string", "maxLength": 100 },
         "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
         "timestamp": { "type": "string", "maxLength": 64 },
+        "completedAt": { "type": "string", "maxLength": 64 },
         "adminNote": { "type": "string", "maxLength": 500 },
         "pdfFileId": { "type": "string", "maxLength": 128 },
         "pdfFileName": { "type": "string", "maxLength": 250 },

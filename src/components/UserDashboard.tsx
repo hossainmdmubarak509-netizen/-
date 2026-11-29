@@ -302,7 +302,6 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
           </button>
         </div>
       </div>
-
     </div>
   );
 };

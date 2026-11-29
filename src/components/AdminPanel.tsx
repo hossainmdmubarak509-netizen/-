@@ -1290,7 +1290,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
                         <td className="p-3">
                           <div className="font-mono-nums font-bold text-indigo-700">{order.trxId}</div>
-                          <div className="text-slate-400 text-[11px] mt-0.5">{formatDateTime(order.timestamp)}</div>
+                          <div className="text-slate-500 text-[11px] mt-0.5">
+                            অর্ডার: {formatDateTime(order.timestamp)}
+                          </div>
+                          {order.completedAt && (isCompleted || isRejected) && (
+                            <div
+                              className={`text-[11px] mt-0.5 font-semibold ${
+                                isRejected ? 'text-rose-600' : 'text-emerald-700'
+                              }`}
+                            >
+                              {isRejected ? 'বাতিল:' : 'ডেলিভারি:'} {formatDateTime(order.completedAt)}
+                            </div>
+                          )}
                         </td>
 
                         <td className="p-3">
@@ -1571,18 +1582,33 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     <td className="p-3">{order.userName}</td>
                     <td className="p-3 font-bold">{formatTaka(order.amount)}</td>
                     <td className="p-3">
-                      {order.status === 'pending' && <span className="text-amber-600 font-bold">পেন্ডিং</span>}
-                      {order.status === 'completed' && <span className="text-emerald-600 font-bold">সফল</span>}
-                      {order.status === 'rejected' && (
-                        <div>
-                          <span className="text-rose-600 font-bold">বাতিল</span>
-                          {order.note && (
-                            <div className="text-[10px] text-rose-700 max-w-[180px] leading-snug">
-                              {order.note}
-                            </div>
-                          )}
+                      <div>
+                        {order.status === 'pending' && <span className="text-amber-600 font-bold">পেন্ডিং</span>}
+                        {order.status === 'completed' && <span className="text-emerald-600 font-bold">সফল</span>}
+                        {order.status === 'rejected' && (
+                          <div>
+                            <span className="text-rose-600 font-bold">বাতিল</span>
+                            {order.note && (
+                              <div className="text-[10px] text-rose-700 max-w-[180px] leading-snug">
+                                {order.note}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                        <div className="text-[10px] text-slate-500 mt-0.5">
+                          অর্ডার: {formatDateTime(order.timestamp)}
                         </div>
-                      )}
+                        {order.completedAt && order.status !== 'pending' && (
+                          <div
+                            className={`text-[10px] font-semibold mt-0.5 ${
+                              order.status === 'rejected' ? 'text-rose-600' : 'text-emerald-700'
+                            }`}
+                          >
+                            {order.status === 'rejected' ? 'বাতিল:' : 'ডেলিভারি:'}{' '}
+                            {formatDateTime(order.completedAt)}
+                          </div>
+                        )}
+                      </div>
                     </td>
                     <td className="p-3 text-right">
                       {order.status === 'pending' ? (
@@ -1759,7 +1785,22 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     <td className="p-3">{req.userName}</td>
                     <td className="p-3 font-mono-nums font-bold">{req.senderNumber}</td>
                     <td className="p-3 font-bold">{formatTaka(req.amount)}</td>
-                    <td className="p-3 font-mono-nums font-bold text-indigo-700">{req.trxId}</td>
+                    <td className="p-3">
+                      <div className="font-mono-nums font-bold text-indigo-700">{req.trxId}</div>
+                      <div className="text-[10px] text-slate-500 mt-0.5">
+                        রিকোয়েস্ট: {formatDateTime(req.timestamp)}
+                      </div>
+                      {req.completedAt && req.status !== 'pending' && (
+                        <div
+                          className={`text-[10px] font-semibold mt-0.5 ${
+                            req.status === 'rejected' ? 'text-rose-600' : 'text-emerald-700'
+                          }`}
+                        >
+                          {req.status === 'rejected' ? 'বাতিল:' : 'অনুমোদন:'}{' '}
+                          {formatDateTime(req.completedAt)}
+                        </div>
+                      )}
+                    </td>
                     <td className="p-3 text-right">
                       {req.status === 'pending' ? (
                         <div className="flex justify-end gap-1.5">
@@ -1837,18 +1878,33 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     <td className="p-3 font-mono-nums font-bold">{r.targetPhone}</td>
                     <td className="p-3 font-bold">{formatTaka(r.amount)}</td>
                     <td className="p-3">
-                      {r.status === 'pending' && <span className="text-amber-600 font-bold">পেন্ডিং</span>}
-                      {r.status === 'completed' && <span className="text-emerald-600 font-bold">সফল</span>}
-                      {r.status === 'rejected' && (
-                        <div>
-                          <span className="text-rose-600 font-bold">বাতিল</span>
-                          {r.note && (
-                            <div className="text-[10px] text-rose-700 max-w-[180px] leading-snug">
-                              {r.note}
-                            </div>
-                          )}
+                      <div>
+                        {r.status === 'pending' && <span className="text-amber-600 font-bold">পেন্ডিং</span>}
+                        {r.status === 'completed' && <span className="text-emerald-600 font-bold">সফল</span>}
+                        {r.status === 'rejected' && (
+                          <div>
+                            <span className="text-rose-600 font-bold">বাতিল</span>
+                            {r.note && (
+                              <div className="text-[10px] text-rose-700 max-w-[180px] leading-snug">
+                                {r.note}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                        <div className="text-[10px] text-slate-500 mt-0.5">
+                          অর্ডার: {formatDateTime(r.timestamp)}
                         </div>
-                      )}
+                        {r.completedAt && r.status !== 'pending' && (
+                          <div
+                            className={`text-[10px] font-semibold mt-0.5 ${
+                              r.status === 'rejected' ? 'text-rose-600' : 'text-emerald-700'
+                            }`}
+                          >
+                            {r.status === 'rejected' ? 'বাতিল:' : 'ডেলিভারি:'}{' '}
+                            {formatDateTime(r.completedAt)}
+                          </div>
+                        )}
+                      </div>
                     </td>
                     <td className="p-3 text-right">
                       {r.status === 'pending' ? (

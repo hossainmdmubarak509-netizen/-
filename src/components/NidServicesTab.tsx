@@ -734,10 +734,22 @@ export const NidServicesTab: React.FC<NidServicesTabProps> = ({
                       )}
                     </div>
 
-                    <div className="flex items-center gap-2 text-[11px] text-slate-400">
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-slate-500">
                       <span className="font-mono-nums">TrxID: {order.trxId}</span>
                       <span>·</span>
-                      <span>{formatDateTime(order.timestamp)}</span>
+                      <span>অর্ডার: {formatDateTime(order.timestamp)}</span>
+                      {order.completedAt && (isCompleted || isRejected) && (
+                        <>
+                          <span>·</span>
+                          <span
+                            className={`font-semibold ${
+                              isRejected ? 'text-rose-600' : 'text-emerald-700'
+                            }`}
+                          >
+                            {isRejected ? 'বাতিল:' : 'ডেলিভারি:'} {formatDateTime(order.completedAt)}
+                          </span>
+                        </>
+                      )}
                       {order.pdfFileName && (
                         <>
                           <span>·</span>

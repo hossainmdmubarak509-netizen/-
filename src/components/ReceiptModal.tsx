@@ -286,9 +286,30 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ receipt, onClose }) 
             )}
 
             <div className="flex justify-between items-center pt-2 border-t border-slate-200 text-xs text-slate-500">
-              <span>তারিখ ও সময়</span>
-              <span className="font-mono-nums">{formatDateTime(receipt.timestamp)}</span>
+              <span>{isAddMoney ? 'রিকোয়েস্টের সময়' : 'অর্ডারের সময়'}</span>
+              <span className="font-mono-nums font-medium text-slate-700">
+                {formatDateTime(receipt.timestamp)}
+              </span>
             </div>
+
+            {receipt.completedAt && (isApproved || isRejected) && (
+              <div className="flex justify-between items-center text-xs">
+                <span className={isRejected ? 'text-rose-600 font-medium' : 'text-emerald-700 font-medium'}>
+                  {isRejected
+                    ? 'বাতিলের সময়'
+                    : isAddMoney
+                    ? 'অনুমোদনের সময়'
+                    : 'ডেলিভারির সময়'}
+                </span>
+                <span
+                  className={`font-mono-nums font-semibold ${
+                    isRejected ? 'text-rose-700' : 'text-emerald-700'
+                  }`}
+                >
+                  {formatDateTime(receipt.completedAt)}
+                </span>
+              </div>
+            )}
             
             <div className="flex justify-between items-center text-xs text-slate-500">
               <span>গ্রাহক নাম</span>

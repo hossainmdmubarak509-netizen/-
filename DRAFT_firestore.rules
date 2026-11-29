@@ -150,7 +150,7 @@ service cloud.firestore {
       return data.keys().hasAll(['id', 'userId', 'userName', 'userPhone', 'method', 'senderNumber', 'amount', 'trxId', 'status', 'timestamp']) &&
         data.keys().hasOnly([
           'id', 'userId', 'userName', 'userPhone', 'method',
-          'senderNumber', 'amount', 'trxId', 'status', 'timestamp', 'adminNote',
+          'senderNumber', 'amount', 'trxId', 'status', 'timestamp', 'completedAt', 'adminNote',
           'pdfFileId', 'pdfFileName', 'pdfFileSize', 'pdfDataUrl'
         ]) &&
         isValidId(data.id) &&
@@ -163,6 +163,7 @@ service cloud.firestore {
         isStr(data.trxId, 1, 100) &&
         data.status in ['pending', 'approved', 'rejected'] &&
         isStr(data.timestamp, 1, 64) &&
+        (!('completedAt' in data) || isStr(data.completedAt, 0, 64)) &&
         (!('adminNote' in data) || isStr(data.adminNote, 0, 500)) &&
         (!('pdfFileId' in data) || isStr(data.pdfFileId, 0, 128)) &&
         (!('pdfFileName' in data) || isStr(data.pdfFileName, 0, 250)) &&
@@ -338,7 +339,7 @@ service cloud.firestore {
         incoming().userId == existing().userId &&
         incoming().trxId == existing().trxId &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'status', 'adminNote', 'pdfFileId', 'pdfFileName', 'pdfFileSize', 'pdfDataUrl'
+          'status', 'completedAt', 'adminNote', 'pdfFileId', 'pdfFileName', 'pdfFileSize', 'pdfDataUrl'
         ]);
       allow delete: if isValidId(requestId) && existing() is map;
     }

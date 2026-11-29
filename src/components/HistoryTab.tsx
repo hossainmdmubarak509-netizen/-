@@ -217,10 +217,30 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                       {item.title}
                     </h5>
                     <p className="text-slate-500 text-xs mt-0.5">{item.subTitle}</p>
-                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400 mt-1">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-500 mt-1">
                       <span className="font-mono-nums">TrxID: {item.trxId}</span>
                       <span>·</span>
-                      <span>{formatDateTime(item.timestamp)}</span>
+                      <span>
+                        {item.itemType === 'add_money' ? 'রিকোয়েস্ট:' : 'অর্ডার:'}{' '}
+                        {formatDateTime(item.timestamp)}
+                      </span>
+                      {item.raw.completedAt && (isApproved || isRejected) && (
+                        <>
+                          <span>·</span>
+                          <span
+                            className={`font-semibold ${
+                              isRejected ? 'text-rose-600' : 'text-emerald-700'
+                            }`}
+                          >
+                            {isRejected
+                              ? 'বাতিল:'
+                              : item.itemType === 'add_money'
+                              ? 'অনুমোদন:'
+                              : 'ডেলিভারি:'}{' '}
+                            {formatDateTime(item.raw.completedAt)}
+                          </span>
+                        </>
+                      )}
                       {item.raw.pdfFileName && (
                         <>
                           <span>·</span>
