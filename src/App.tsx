@@ -1822,7 +1822,7 @@ export default function App() {
     const fetchCollection = async <T,>(
       colName: string,
       sortKey?: keyof T
-    ): Promise<T[]> => {
+    ): Promise<T[] | null> => {
       try {
         const snap = await getDocsFromServer(query(collection(db, colName), limit(500)));
         const list = snap.docs.map((d) => d.data() as T);
@@ -1833,8 +1833,12 @@ export default function App() {
         }
         return list;
       } catch (error) {
+        if (isQuotaError(error)) {
+          setFirestoreQuotaExceeded(true);
+          return null;
+        }
         handleFirestoreError(error, OperationType.LIST, colName);
-        return [];
+        return null;
       }
     };
 
@@ -1849,6 +1853,10 @@ export default function App() {
       notifList,
     ] = await Promise.all([
       getDocFromServer(doc(db, 'settings', 'app')).catch((error) => {
+        if (isQuotaError(error)) {
+          setFirestoreQuotaExceeded(true);
+          return null;
+        }
         handleFirestoreError(error, OperationType.GET, 'settings/app');
         return null;
       }),
@@ -1860,6 +1868,19 @@ export default function App() {
       fetchCollection<NidOrderRequest>('nid_orders', 'timestamp'),
       fetchCollection<AdminNotification>('admin_notifications', 'timestamp'),
     ]);
+
+    if (
+      settingsRes ||
+      usersList ||
+      offersList ||
+      servicesList ||
+      addMoneyList ||
+      rechargeList ||
+      nidList ||
+      notifList
+    ) {
+      setFirestoreQuotaExceeded(false);
+    }
 
     if (settingsRes && settingsRes.exists()) {
       const data = settingsRes.data() as Partial<AppSettings>;
@@ -1887,13 +1908,13 @@ export default function App() {
       });
     }
 
-    if (usersList.length > 0) setUsers(usersList);
-    setOffers(offersList);
-    setDigitalServices(servicesList);
-    setAddMoneyRequests(addMoneyList);
-    setRechargeRequests(rechargeList);
-    setNidOrders(nidList);
-    setNotifications(notifList);
+    if (usersList && usersList.length > 0) setUsers(usersList);
+    if (offersList) setOffers(offersList);
+    if (servicesList) setDigitalServices(servicesList);
+    if (addMoneyList) setAddMoneyRequests(addMoneyList);
+    if (rechargeList) setRechargeRequests(rechargeList);
+    if (nidList) setNidOrders(nidList);
+    if (notifList) setNotifications(notifList);
   }, []);
 
   // Filter requests for currently logged-in user

@@ -188,8 +188,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     'nid-orders' | 'services-builder' | 'drive-orders' | 'offers' | 'add-money' | 'recharges' | 'users' | 'notice-broadcast' | 'settings' | 'notifications'
   >('nid-orders');
 
-  const [autoRefreshEnabled, setAutoRefreshEnabled] = useState(true);
-  const [autoRefreshCountdown, setAutoRefreshCountdown] = useState(30);
+  const [autoRefreshEnabled, setAutoRefreshEnabled] = useState(false);
+  const [autoRefreshCountdown, setAutoRefreshCountdown] = useState(60);
   const [isManualRefreshing, setIsManualRefreshing] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string>(() =>
     new Date().toLocaleTimeString('bn-BD', {
@@ -213,7 +213,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           second: '2-digit',
         })
       );
-      setAutoRefreshCountdown(30);
+      setAutoRefreshCountdown(60);
     } finally {
       isRefreshingRef.current = false;
       setIsManualRefreshing(false);
@@ -821,7 +821,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   const next = !autoRefreshEnabled;
                   setAutoRefreshEnabled(next);
                   if (next) {
-                    setAutoRefreshCountdown(30);
+                    setAutoRefreshCountdown(60);
                     void runDashboardRefresh();
                   }
                 }}
@@ -830,7 +830,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
-                title="প্রতি ৩০ সেকেন্ডে স্বয়ংক্রিয়ভাবে নতুন অর্ডার ও স্ট্যাটাস রিফ্রেশ করুন"
+                title="প্রতি ৬০ সেকেন্ডে স্বয়ংক্রিয়ভাবে নতুন অর্ডার ও স্ট্যাটাস রিফ্রেশ করুন"
               >
                 <span
                   className={`w-2 h-2 rounded-full ${
