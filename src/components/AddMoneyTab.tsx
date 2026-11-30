@@ -78,8 +78,8 @@ export const AddMoneyTab: React.FC<AddMoneyTabProps> = ({
     }
 
     const numAmount = parseFloat(amount);
-    if (!numAmount || numAmount < 20) {
-      setError('সর্বনিম্ন ২০ টাকা অ্যাড মানি করা যাবে।');
+    if (!numAmount || numAmount < 100) {
+      setError('সর্বনিম্ন ১০০ টাকা অ্যাড মানি করা যাবে।');
       return;
     }
 
@@ -221,17 +221,17 @@ export const AddMoneyTab: React.FC<AddMoneyTabProps> = ({
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                টাকার পরিমাণ (টাকা)
+                টাকার পরিমাণ (সর্বনিম্ন ৳১০০)
               </label>
               <div className="relative">
                 <span className="absolute left-3 top-2.5 font-bold text-slate-400">৳</span>
                 <input
                   type="number"
-                  min="20"
+                  min="100"
                   required
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
-                  placeholder="মিনিমাম ২০ টাকা"
+                  placeholder="মিনিমাম ১০০ টাকা"
                   className="w-full pl-8 pr-3 py-2.5 rounded-xl border border-slate-200 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-100 outline-none text-sm font-mono-nums font-bold"
                 />
               </div>

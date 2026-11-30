@@ -92,10 +92,21 @@ export function detectOperatorFromPhone(phone: string): Operator | null {
 }
 
 /**
+ * Normalize Bangladeshi mobile number to standard 11-digit 01XXXXXXXXX format
+ */
+export function normalizeBdPhone(phone: string): string {
+  const digits = phone.replace(/[^0-9]/g, '');
+  if (digits.length === 13 && digits.startsWith('8801')) {
+    return digits.slice(2);
+  }
+  return digits;
+}
+
+/**
  * Validate standard 11-digit Bangladeshi mobile number
  */
 export function isValidBdPhone(phone: string): boolean {
-  const clean = phone.replace(/[^0-9]/g, '');
+  const clean = normalizeBdPhone(phone);
   return /^01[3-9]\d{8}$/.test(clean);
 }
 

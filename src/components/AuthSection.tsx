@@ -14,17 +14,23 @@ import {
   MessageCircle,
 } from 'lucide-react';
 import { User } from '../types/telecom';
-import { isValidBdPhone } from '../utils/telecomUtils';
+import { isValidBdPhone, normalizeBdPhone } from '../utils/telecomUtils';
 import { hashPassword, verifyUserPassword } from '../utils/passwordHelper';
 
 interface AuthSectionProps {
   onLogin: (user: User, openAdmin?: boolean) => void;
+  onRegister: (newUser: User) => Promise<string | null>;
+  onLookupUsersByPhone?: (phone: string) => Promise<User[]>;
+  onCheckAndDeleteExpiredUser?: (user: User) => Promise<boolean>;
   availableUsers: User[];
   whatsappNumber?: string;
 }
 
 export const AuthSection: React.FC<AuthSectionProps> = ({
   onLogin,
+  onRegister,
+  onLookupUsersByPhone,
+  onCheckAndDeleteExpiredUser,
   availableUsers,
   whatsappNumber = '+8801844868379',
 }) => {
@@ -45,13 +51,15 @@ export const AuthSection: React.FC<AuthSectionProps> = ({
   const [regEmail, setRegEmail] = useState('');
 
   const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Handle Login
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setError(null);
 
-    const cleanPhone = loginPhone.trim();
+    const cleanPhone = normalizeBdPhone(loginPhone.trim());
     const cleanPassword = loginPassword.trim();
 
     if (!cleanPhone) {
@@ -64,65 +72,119 @@ export const AuthSection: React.FC<AuthSectionProps> = ({
       return;
     }
 
-    // 1. Check Admin Credentials: verify persisted passwordHash if set, otherwise bootstrap once
-    if (cleanPhone === '01844868379') {
-      const existingAdmin = availableUsers.find((u) => u.phone === '01844868379');
-      if (existingAdmin?.passwordHash) {
-        const ok = await verifyUserPassword(cleanPassword, existingAdmin);
-        if (!ok) {
+    setIsSubmitting(true);
+    try {
+      let candidates = availableUsers.filter((u) => normalizeBdPhone(u.phone) === cleanPhone);
+      const needsServerLookup =
+        candidates.length === 0 ||
+        (cleanPhone === '01844868379' && !candidates.some((u) => Boolean(u.passwordHash)));
+
+      if (needsServerLookup && onLookupUsersByPhone) {
+        try {
+          const remote = await onLookupUsersByPhone(cleanPhone);
+          if (remote.length > 0) {
+            candidates = remote;
+          }
+        } catch (lookupErr: unknown) {
+          const msg = lookupErr instanceof Error ? lookupErr.message : String(lookupErr || '');
+          if (msg.toLowerCase().includes('quota') || msg.toLowerCase().includes('resource-exhausted')) {
+            setError(
+              'ডাটাবেসের আজকের ফ্রি রিড কোটা শেষ হয়ে গেছে! আপনার সব তথ্য নিরাপদ আছে—আগামীকাল আবার চেষ্টা করুন বা প্ল্যান আপগ্রেড করুন।'
+            );
+            return;
+          }
+        }
+      }
+
+      // 1. Check Admin Credentials: verify persisted passwordHash if set, otherwise bootstrap once
+      if (cleanPhone === '01844868379') {
+        const existingAdmin = candidates.find((u) => normalizeBdPhone(u.phone) === '01844868379');
+        if (existingAdmin?.passwordHash) {
+          const ok = await verifyUserPassword(cleanPassword, existingAdmin);
+          if (!ok) {
+            setError('এডমিন পাসওয়ার্ড সঠিক নয়!');
+            return;
+          }
+          onLogin({ ...existingAdmin, role: 'admin' }, true);
+          return;
+        }
+
+        if (cleanPassword === 'mnb229Am') {
+          const passwordHash = await hashPassword(cleanPassword);
+          const adminUser: User = existingAdmin
+            ? { ...existingAdmin, role: 'admin', passwordHash }
+            : {
+                id: 'user-admin',
+                name: 'টেলিকম সুপার এডমিন',
+                phone: '01844868379',
+                email: 'admin@telecomportal.bd',
+                role: 'admin',
+                balance: 50000.0,
+                passwordHash,
+                createdAt: new Date().toISOString(),
+              };
+          onLogin(adminUser, true);
+          return;
+        } else {
           setError('এডমিন পাসওয়ার্ড সঠিক নয়!');
           return;
         }
-        onLogin({ ...existingAdmin, role: 'admin' }, true);
-        return;
       }
 
-      if (cleanPassword === 'mnb229Am') {
-        const passwordHash = await hashPassword(cleanPassword);
-        const adminUser: User = existingAdmin
-          ? { ...existingAdmin, role: 'admin', passwordHash }
-          : {
-              id: 'user-admin',
-              name: 'টেলিকম সুপার এডমিন',
-              phone: '01844868379',
-              email: 'admin@telecomportal.bd',
-              role: 'admin',
-              balance: 50000.0,
-              passwordHash,
-              createdAt: new Date().toISOString(),
-            };
-        onLogin(adminUser, true);
-        return;
-      } else {
-        setError('এডমিন পাসওয়ার্ড সঠিক নয়!');
-        return;
-      }
-    }
+      // 2. Check existing customer/user accounts registered in Firestore
+      if (candidates.length > 0) {
+        const verifiedMatches: User[] = [];
+        let hadBlockedMatch = false;
 
-    // 2. Check existing customer/user accounts registered in Firestore
-    const matchedUser = availableUsers.find((u) => u.phone === cleanPhone);
-    if (matchedUser) {
-      if (matchedUser.isBlocked) {
-        setError(
-          'আপনার অ্যাকাউন্টটি সাময়িকভাবে ব্লক করা হয়েছে। বিস্তারিত জানতে এডমিনের সাথে যোগাযোগ করুন।'
-        );
-        return;
-      }
-      const ok = await verifyUserPassword(cleanPassword, matchedUser);
-      if (!ok) {
+        for (const candidate of candidates) {
+          const ok = await verifyUserPassword(cleanPassword, candidate);
+          if (ok) {
+            if (candidate.isBlocked) {
+              hadBlockedMatch = true;
+            } else {
+              verifiedMatches.push(candidate);
+            }
+          }
+        }
+
+        if (verifiedMatches.length > 0) {
+          // If legacy duplicates exist, prefer highest balance account
+          verifiedMatches.sort((a, b) => (b.balance || 0) - (a.balance || 0));
+          const chosen = verifiedMatches[0];
+          if (onCheckAndDeleteExpiredUser) {
+            const isExpired = await onCheckAndDeleteExpiredUser(chosen);
+            if (isExpired) {
+              setError(
+                '২৪ ঘন্টার মধ্যে সর্বনিম্ন ১০০ টাকা অ্যাড মানি না করায় আপনার অ্যাকাউন্টটি স্বয়ংক্রিয়ভাবে ডিলিট হয়ে গেছে। অনুগ্রহ করে নতুন অ্যাকাউন্ট খুলুন।'
+              );
+              return;
+            }
+          }
+          onLogin(chosen, chosen.role === 'admin');
+          return;
+        }
+
+        if (hadBlockedMatch || candidates.every((u) => u.isBlocked)) {
+          setError(
+            'আপনার অ্যাকাউন্টটি সাময়িকভাবে ব্লক করা হয়েছে। বিস্তারিত জানতে এডমিনের সাথে যোগাযোগ করুন।'
+          );
+          return;
+        }
+
         setError('পাসওয়ার্ড ভুল হয়েছে! পুনরায় চেষ্টা করুন।');
         return;
       }
-      onLogin(matchedUser, matchedUser.role === 'admin');
-      return;
-    }
 
-    setError('এই নাম্বারে কোনো একাউন্ট পাওয়া যায়নি! অনুগ্রহ করে নতুন একাউন্ট খুলুন।');
+      setError('এই নাম্বারে কোনো একাউন্ট পাওয়া যায়নি! অনুগ্রহ করে নতুন একাউন্ট খুলুন।');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   // Handle Register
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setError(null);
 
     if (!regName.trim()) {
@@ -130,18 +192,20 @@ export const AuthSection: React.FC<AuthSectionProps> = ({
       return;
     }
 
-    if (!isValidBdPhone(regPhone)) {
+    const cleanPhone = normalizeBdPhone(regPhone.trim());
+
+    if (!isValidBdPhone(cleanPhone)) {
       setError('সঠিক ১১ ডিজিটের বাংলাদেশী মোবাইল নাম্বার দিন (যেমন: 017XXXXXXXX)।');
       return;
     }
 
-    if (regPhone.trim() === '01844868379') {
+    if (cleanPhone === '01844868379') {
       setError('এই নাম্বারটি সংরক্ষিত! অনুগ্রহ করে আপনার নিজস্ব মোবাইল নাম্বার দিন।');
       return;
     }
 
-    // Check if already registered
-    const existing = availableUsers.find((u) => u.phone === regPhone.trim());
+    // Fast in-memory duplicate check
+    const existing = availableUsers.find((u) => normalizeBdPhone(u.phone) === cleanPhone);
     if (existing) {
       setError('এই মোবাইল নাম্বারে ইতোমধ্যে একাউন্ট খোলা আছে! অনুগ্রহ করে লগইন করুন।');
       return;
@@ -152,22 +216,37 @@ export const AuthSection: React.FC<AuthSectionProps> = ({
       return;
     }
 
-    const passwordHash = await hashPassword(regPassword.trim());
+    setIsSubmitting(true);
+    try {
+      const passwordHash = await hashPassword(regPassword.trim());
 
-    // Create new registered customer (0 balance, no bonus)
-    const newUser: User = {
-      id: `user-${Date.now()}`,
-      name: regName.trim(),
-      phone: regPhone.trim(),
-      email: regEmail.trim() || `${regPhone.trim()}@telecom.bd`,
-      passwordHash,
-      role: 'user',
-      balance: 0.0,
-      isBlocked: false,
-      createdAt: new Date().toISOString(),
-    };
+      const nowMs = Date.now();
+      const createdIso = new Date(nowMs).toISOString();
+      const deadlineIso = new Date(nowMs + 24 * 60 * 60 * 1000).toISOString();
 
-    onLogin(newUser, false);
+      // Deterministic user-{phone} ID prevents duplicate registrations for the same mobile number
+      const newUser: User = {
+        id: `user-${cleanPhone}`,
+        name: regName.trim(),
+        phone: cleanPhone,
+        email: regEmail.trim() || `${cleanPhone}@telecom.bd`,
+        passwordHash,
+        role: 'user',
+        balance: 0.0,
+        isBlocked: false,
+        requiresFirstAddMoney: true,
+        firstAddMoneyDeadline: deadlineIso,
+        hasAddedMoney: false,
+        createdAt: createdIso,
+      };
+
+      const registerError = await onRegister(newUser);
+      if (registerError) {
+        setError(registerError);
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const cleanWhatsapp = whatsappNumber.replace(/[^0-9]/g, '') || '8801844868379';
@@ -320,9 +399,10 @@ export const AuthSection: React.FC<AuthSectionProps> = ({
 
             <button
               type="submit"
-              className="w-full flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-xl transition-all shadow-md hover:shadow-lg text-sm"
+              disabled={isSubmitting}
+              className="w-full flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-bold py-3 rounded-xl transition-all shadow-md hover:shadow-lg text-sm"
             >
-              <span>লগইন করুন</span>
+              <span>{isSubmitting ? 'যাচাই করা হচ্ছে...' : 'লগইন করুন'}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </form>
@@ -404,11 +484,16 @@ export const AuthSection: React.FC<AuthSectionProps> = ({
               </div>
             </div>
 
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-[11px] leading-relaxed font-medium">
+              <b>জরুরী নিয়ম:</b> নতুন একাউন্ট খোলার <b>২৪ ঘন্টার মধ্যে সর্বনিম্ন ৳১০০</b> অ্যাড মানি করতে হবে, অন্যথায় একাউন্টটি স্বয়ংক্রিয়ভাবে ডিলিট হয়ে যাবে।
+            </div>
+
             <button
               type="submit"
-              className="w-full flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl transition-all shadow-md hover:shadow-lg text-sm"
+              disabled={isSubmitting}
+              className="w-full flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold py-3 rounded-xl transition-all shadow-md hover:shadow-lg text-sm"
             >
-              <span>নতুন একাউন্ট খুলুন</span>
+              <span>{isSubmitting ? 'অ্যাকাউন্ট তৈরি হচ্ছে...' : 'নতুন একাউন্ট খুলুন'}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </form>

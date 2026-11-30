@@ -10,8 +10,10 @@ import {
   limit,
   onSnapshot,
   query,
+  runTransaction,
   setDoc,
   updateDoc,
+  where,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType, sanitizeForFirestore, testConnection } from './firebase';
 import {
@@ -35,7 +37,7 @@ import {
   NotificationSettings,
   UploadedFileAttachment,
 } from './types/telecom';
-import { generateTrxId, formatTaka } from './utils/telecomUtils';
+import { generateTrxId, formatTaka, normalizeBdPhone } from './utils/telecomUtils';
 import { playNotificationSound, registerNotificationServiceWorker, sendBrowserNotification } from './utils/soundHelper';
 import { sendExternalAdminAlerts } from './utils/externalAlertHelper';
 import { uploadCloudFile } from './utils/cloudFileService';
@@ -54,6 +56,19 @@ import { CheckCircle2, AlertCircle, Info, BellRing, ArrowRight, X, Sparkles } fr
 
 const SESSION_USER_ID_KEY = 'bd_telecom_portal_current_user_id';
 
+function isQuotaError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String(error || '');
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code)
+      : '';
+  return (
+    code === 'resource-exhausted' ||
+    msg.toLowerCase().includes('resource-exhausted') ||
+    msg.toLowerCase().includes('quota')
+  );
+}
+
 /**
  * Prepares a User record for Firestore storage without ever persisting plaintext passwords.
  */
@@ -68,6 +83,9 @@ async function toCloudUserDoc(user: User): Promise<User> {
     role: user.role,
     balance: Number(user.balance) || 0,
     isBlocked: Boolean(user.isBlocked),
+    requiresFirstAddMoney: user.requiresFirstAddMoney,
+    firstAddMoneyDeadline: user.firstAddMoneyDeadline,
+    hasAddedMoney: user.hasAddedMoney,
     passwordHash,
     createdAt: user.createdAt || new Date().toISOString(),
   });
@@ -80,6 +98,17 @@ export default function App() {
       const savedId = localStorage.getItem(SESSION_USER_ID_KEY);
       if (savedId) {
         return INITIAL_USERS.find((u) => u.id === savedId) || null;
+      }
+    } catch {
+      // Ignore storage error
+    }
+    return null;
+  });
+  const [restoringSessionId, setRestoringSessionId] = useState<string | null>(() => {
+    try {
+      const savedId = localStorage.getItem(SESSION_USER_ID_KEY);
+      if (savedId && !INITIAL_USERS.some((u) => u.id === savedId)) {
+        return savedId;
       }
     } catch {
       // Ignore storage error
@@ -119,10 +148,24 @@ export default function App() {
     tab: 'nid-orders' | 'drive-orders' | 'add-money' | 'recharges' | 'notifications';
     nonce: number;
   } | null>(null);
+  const [firestoreQuotaExceeded, setFirestoreQuotaExceeded] = useState(false);
+
+  const handleSnapshotError = useCallback(
+    (error: unknown, operationType: OperationType, path: string | null) => {
+      if (isQuotaError(error)) {
+        setFirestoreQuotaExceeded(true);
+        console.warn(`Firestore daily quota exceeded on ${path || operationType}`);
+        return;
+      }
+      handleFirestoreError(error, operationType, path);
+    },
+    []
+  );
 
   const seededRef = useRef(false);
   const seenNotifIdsRef = useRef<Set<string> | null>(null);
   const seenCustomerOrderStatesRef = useRef<Map<string, string> | null>(null);
+  const cleaningExpiredIdsRef = useRef<Set<string>>(new Set());
   const isAdminSession = Boolean(
     currentUser && currentUser.role === 'admin' && currentUser.phone === '01844868379'
   );
@@ -137,18 +180,72 @@ export default function App() {
     settingsRef.current = settings;
   }, [settings]);
 
+  const isUserExpiredUnfunded = useCallback((u: User, requests: AddMoneyRequest[]) => {
+    if (u.role === 'admin' || u.phone === '01844868379') return false;
+    if (!u.requiresFirstAddMoney || u.hasAddedMoney) return false;
+    if ((u.balance || 0) > 0) return false;
+    const deadline = u.firstAddMoneyDeadline
+      ? Date.parse(u.firstAddMoneyDeadline)
+      : Date.parse(u.createdAt) + 24 * 60 * 60 * 1000;
+    if (!Number.isFinite(deadline) || Date.now() < deadline) return false;
+    const hasPendingOrApproved = requests.some(
+      (r) => r.userId === u.id && (r.status === 'pending' || r.status === 'approved')
+    );
+    return !hasPendingOrApproved;
+  }, []);
+
   // Save only current session user ID locally so reload remembers who is signed in
   useEffect(() => {
     try {
       if (currentUser) {
         localStorage.setItem(SESSION_USER_ID_KEY, currentUser.id);
-      } else {
+      } else if (!restoringSessionId) {
         localStorage.removeItem(SESSION_USER_ID_KEY);
       }
     } catch {
       // Ignore localStorage quota issues
     }
-  }, [currentUser]);
+  }, [currentUser, restoringSessionId]);
+
+  // Restore saved customer session on reload via single doc read (1 read)
+  useEffect(() => {
+    if (!restoringSessionId || currentUser) return;
+    let cancelled = false;
+
+    const restoreSavedSession = async () => {
+      try {
+        const snap = await getDoc(doc(db, 'portal_users', restoringSessionId));
+        if (cancelled) return;
+        if (snap.exists()) {
+          const restored = snap.data() as User;
+          if (!restored.isBlocked || restored.phone === '01844868379') {
+            setUsers((prev) => {
+              const idx = prev.findIndex((u) => u.id === restored.id);
+              if (idx === -1) return [restored, ...prev];
+              const copy = [...prev];
+              copy[idx] = restored;
+              return copy;
+            });
+            setCurrentUser(restored);
+            setCurrentView(restored.role === 'admin' && restored.phone === '01844868379' ? 'admin' : 'user');
+          }
+        }
+      } catch (error) {
+        if (!cancelled && isQuotaError(error)) {
+          setFirestoreQuotaExceeded(true);
+        }
+      } finally {
+        if (!cancelled) {
+          setRestoringSessionId(null);
+        }
+      }
+    };
+
+    void restoreSavedSession();
+    return () => {
+      cancelled = true;
+    };
+  }, [restoringSessionId, currentUser]);
 
   // Keep currentUser always synced live with Firestore users snapshot & enforce admin block live
   useEffect(() => {
@@ -176,6 +273,15 @@ export default function App() {
         return;
       }
 
+      if (liveMatch.balance > 0 && liveMatch.requiresFirstAddMoney && !liveMatch.hasAddedMoney) {
+        void updateDoc(doc(db, 'portal_users', liveMatch.id), {
+          hasAddedMoney: true,
+          requiresFirstAddMoney: false,
+        }).catch(() => {
+          // Ignore silent sync error
+        });
+      }
+
       setCurrentUser((prev) => {
         if (
           prev &&
@@ -185,7 +291,10 @@ export default function App() {
           prev.role === liveMatch.role &&
           prev.email === liveMatch.email &&
           prev.passwordHash === liveMatch.passwordHash &&
-          Boolean(prev.isBlocked) === Boolean(liveMatch.isBlocked)
+          Boolean(prev.isBlocked) === Boolean(liveMatch.isBlocked) &&
+          Boolean(prev.requiresFirstAddMoney) === Boolean(liveMatch.requiresFirstAddMoney) &&
+          prev.firstAddMoneyDeadline === liveMatch.firstAddMoneyDeadline &&
+          Boolean(prev.hasAddedMoney) === Boolean(liveMatch.hasAddedMoney)
         ) {
           return prev;
         }
@@ -194,58 +303,100 @@ export default function App() {
     }
   }, [users, currentUser?.id]);
 
-  // Boot Firestore connection check, SW registration, idempotent initial seeding, and live onSnapshot listeners
+  // Auto-delete logged-in new customer account if 24h passed without adding money
+  useEffect(() => {
+    if (!currentUser || isAdminSession) return;
+
+    const checkCurrentUserExpiry = async () => {
+      if (!isUserExpiredUnfunded(currentUser, addMoneyRequests)) return;
+
+      // Double check server before deleting so stale snapshot never removes a funded/pending user
+      try {
+        const reqSnap = await getDocsFromServer(
+          query(collection(db, 'add_money_requests'), where('userId', '==', currentUser.id), limit(25))
+        );
+        const freshReqs = reqSnap.docs.map((d) => d.data() as AddMoneyRequest);
+        if (!isUserExpiredUnfunded(currentUser, freshReqs)) {
+          if (freshReqs.some((r) => r.status === 'approved')) {
+            void updateDoc(doc(db, 'portal_users', currentUser.id), {
+              hasAddedMoney: true,
+              requiresFirstAddMoney: false,
+            }).catch(() => {});
+          }
+          return;
+        }
+      } catch {
+        // Proceed using live snapshot state if server query fails
+      }
+
+      if (cleaningExpiredIdsRef.current.has(currentUser.id)) return;
+      cleaningExpiredIdsRef.current.add(currentUser.id);
+      try {
+        await deleteDoc(doc(db, 'portal_users', currentUser.id));
+      } catch {
+        // Ignore if already deleted
+      }
+      setCurrentUser(null);
+      setCurrentView('user');
+      setIsSideMenuOpen(false);
+      setShowChangePasswordModal(false);
+      setToast({
+        message: '২৪ ঘন্টার মধ্যে সর্বনিম্ন ১০০ টাকা অ্যাড মানি না করায় আপনার অ্যাকাউন্টটি স্বয়ংক্রিয়ভাবে ডিলিট হয়ে গেছে।',
+        type: 'error',
+      });
+    };
+
+    void checkCurrentUserExpiry();
+    const timer = window.setInterval(() => {
+      void checkCurrentUserExpiry();
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, [currentUser, isAdminSession, addMoneyRequests, isUserExpiredUnfunded]);
+
+  // Admin session background cleanup: automatically remove expired unfunded new customer accounts
+  useEffect(() => {
+    if (!isAdminSession) return;
+
+    const sweepExpiredAccounts = async () => {
+      const candidates = users.filter(
+        (u) => !cleaningExpiredIdsRef.current.has(u.id) && isUserExpiredUnfunded(u, addMoneyRequests)
+      );
+      if (candidates.length === 0) return;
+
+      let deletedCount = 0;
+      for (const candidate of candidates) {
+        cleaningExpiredIdsRef.current.add(candidate.id);
+        try {
+          await deleteDoc(doc(db, 'portal_users', candidate.id));
+          deletedCount += 1;
+        } catch {
+          cleaningExpiredIdsRef.current.delete(candidate.id);
+        }
+      }
+      if (deletedCount > 0) {
+        setToast({
+          message: `২৪ ঘন্টার মধ্যে অ্যাড মানি না করায় ${deletedCount}টি মেয়াদোত্তীর্ণ অ্যাকাউন্ট অটো ডিলিট হয়েছে।`,
+          type: 'info',
+        });
+      }
+    };
+
+    void sweepExpiredAccounts();
+    const timer = window.setInterval(() => {
+      void sweepExpiredAccounts();
+    }, 60000);
+    return () => window.clearInterval(timer);
+  }, [isAdminSession, users, addMoneyRequests, isUserExpiredUnfunded]);
+
+  // Boot lightweight connection check, SW registration, and global settings listener
   useEffect(() => {
     void testConnection();
     void registerNotificationServiceWorker();
 
-    const seedCloudDatabaseIfEmpty = async () => {
-      if (seededRef.current) return;
-      seededRef.current = true;
-
-      try {
-        // 1. Seed Settings doc if missing
-        const settingsRef = doc(db, 'settings', 'app');
-        const settingsSnap = await getDoc(settingsRef);
-        if (!settingsSnap.exists()) {
-          await setDoc(settingsRef, sanitizeForFirestore(INITIAL_SETTINGS));
-        }
-
-        // 2. Ensure core admin account exists in Firestore without overwriting existing passwordHash
-        const usersSnap = await getDocs(query(collection(db, 'portal_users'), limit(500)));
-        const existingUserIds = new Set(usersSnap.docs.map((d) => d.id));
-        for (const coreUser of INITIAL_USERS) {
-          if (!existingUserIds.has(coreUser.id)) {
-            const docData = await toCloudUserDoc(coreUser);
-            await setDoc(doc(db, 'portal_users', coreUser.id), docData);
-          }
-        }
-
-        // 3. Seed Offers if empty
-        const offersSnap = await getDocs(query(collection(db, 'offers'), limit(500)));
-        if (offersSnap.empty) {
-          for (const off of INITIAL_OFFERS) {
-            await setDoc(doc(db, 'offers', off.id), sanitizeForFirestore(off));
-          }
-        }
-
-        // 4. Seed Digital Services if empty
-        const servicesSnap = await getDocs(query(collection(db, 'digital_services'), limit(500)));
-        if (servicesSnap.empty) {
-          for (const srv of INITIAL_DIGITAL_SERVICES) {
-            await setDoc(doc(db, 'digital_services', srv.id), sanitizeForFirestore(srv));
-          }
-        }
-      } catch (error) {
-        console.error('Initial Firestore seed error:', error);
-      }
-    };
-
-    void seedCloudDatabaseIfEmpty();
-
     const unsubSettings = onSnapshot(
       doc(db, 'settings', 'app'),
       (snap) => {
+        setFirestoreQuotaExceeded(false);
         if (snap.exists()) {
           const data = snap.data() as Partial<AppSettings>;
           setSettings({
@@ -272,118 +423,265 @@ export default function App() {
           });
         }
       },
-      (error) => handleFirestoreError(error, OperationType.GET, 'settings/app')
+      (error) => handleSnapshotError(error, OperationType.GET, 'settings/app')
     );
 
-    const unsubUsers = onSnapshot(
-      query(collection(db, 'portal_users'), limit(500)),
-      (snap) => {
-        const list = snap.docs.map((d) => d.data() as User);
-        if (list.length > 0) {
+    return () => {
+      unsubSettings();
+    };
+  }, [handleSnapshotError]);
+
+  // Role-scoped Firestore listeners (avoids burning daily reads on unauthenticated visits or cross-customer data)
+  useEffect(() => {
+    if (!currentUser) {
+      return;
+    }
+
+    if (isAdminSession) {
+      const seedCloudDatabaseIfEmpty = async () => {
+        if (seededRef.current) return;
+        seededRef.current = true;
+
+        try {
+          const settingsRef = doc(db, 'settings', 'app');
+          const settingsSnap = await getDoc(settingsRef);
+          if (!settingsSnap.exists()) {
+            await setDoc(settingsRef, sanitizeForFirestore(INITIAL_SETTINGS));
+          }
+
+          const usersSnap = await getDocs(query(collection(db, 'portal_users'), limit(1)));
+          if (usersSnap.empty) {
+            for (const coreUser of INITIAL_USERS) {
+              const docData = await toCloudUserDoc(coreUser);
+              await setDoc(doc(db, 'portal_users', coreUser.id), docData);
+            }
+          }
+
+          const offersSnap = await getDocs(query(collection(db, 'offers'), limit(1)));
+          if (offersSnap.empty) {
+            for (const off of INITIAL_OFFERS) {
+              await setDoc(doc(db, 'offers', off.id), sanitizeForFirestore(off));
+            }
+          }
+
+          const servicesSnap = await getDocs(query(collection(db, 'digital_services'), limit(1)));
+          if (servicesSnap.empty) {
+            for (const srv of INITIAL_DIGITAL_SERVICES) {
+              await setDoc(doc(db, 'digital_services', srv.id), sanitizeForFirestore(srv));
+            }
+          }
+        } catch (error) {
+          if (isQuotaError(error)) {
+            setFirestoreQuotaExceeded(true);
+          } else {
+            console.error('Initial Firestore seed error:', error);
+          }
+        }
+      };
+
+      void seedCloudDatabaseIfEmpty();
+
+      const unsubUsers = onSnapshot(
+        query(collection(db, 'portal_users'), limit(500)),
+        (snap) => {
+          setFirestoreQuotaExceeded(false);
+          const list = snap.docs.map((d) => d.data() as User);
+          if (list.length > 0) {
+            list.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+            setUsers(list);
+          }
+        },
+        (error) => handleSnapshotError(error, OperationType.LIST, 'portal_users')
+      );
+
+      const unsubOffers = onSnapshot(
+        query(collection(db, 'offers'), limit(500)),
+        (snap) => {
+          setFirestoreQuotaExceeded(false);
+          const list = snap.docs.map((d) => d.data() as DriveOffer);
           list.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-          setUsers(list);
+          setOffers(list);
+        },
+        (error) => handleSnapshotError(error, OperationType.LIST, 'offers')
+      );
+
+      const unsubServices = onSnapshot(
+        query(collection(db, 'digital_services'), limit(500)),
+        (snap) => {
+          setFirestoreQuotaExceeded(false);
+          const list = snap.docs.map((d) => d.data() as DigitalServiceItem);
+          setDigitalServices(list);
+        },
+        (error) => handleSnapshotError(error, OperationType.LIST, 'digital_services')
+      );
+
+      const unsubAddMoney = onSnapshot(
+        query(collection(db, 'add_money_requests'), limit(500)),
+        (snap) => {
+          setFirestoreQuotaExceeded(false);
+          const list = snap.docs
+            .map((d) => d.data() as AddMoneyRequest)
+            .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
+          setAddMoneyRequests(list);
+        },
+        (error) => handleSnapshotError(error, OperationType.LIST, 'add_money_requests')
+      );
+
+      const unsubRecharges = onSnapshot(
+        query(collection(db, 'recharge_requests'), limit(500)),
+        (snap) => {
+          setFirestoreQuotaExceeded(false);
+          const list = snap.docs
+            .map((d) => d.data() as RechargeRequest)
+            .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
+          setRechargeRequests(list);
+        },
+        (error) => handleSnapshotError(error, OperationType.LIST, 'recharge_requests')
+      );
+
+      const unsubNidOrders = onSnapshot(
+        query(collection(db, 'nid_orders'), limit(500)),
+        (snap) => {
+          setFirestoreQuotaExceeded(false);
+          const list = snap.docs
+            .map((d) => d.data() as NidOrderRequest)
+            .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
+          setNidOrders(list);
+        },
+        (error) => handleSnapshotError(error, OperationType.LIST, 'nid_orders')
+      );
+
+      const unsubNotifs = onSnapshot(
+        query(collection(db, 'admin_notifications'), limit(300)),
+        (snap) => {
+          setFirestoreQuotaExceeded(false);
+          const list = snap.docs
+            .map((d) => d.data() as AdminNotification)
+            .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
+          setNotifications(list);
+
+          if (seenNotifIdsRef.current === null) {
+            seenNotifIdsRef.current = new Set(list.map((n) => n.id));
+          } else {
+            const freshUnread = list.filter(
+              (n) => !n.read && !seenNotifIdsRef.current!.has(n.id)
+            );
+            for (const n of list) {
+              seenNotifIdsRef.current.add(n.id);
+            }
+
+            if (isAdminSessionRef.current && freshUnread.length > 0) {
+              const latest = freshUnread[0];
+              const cfg = settingsRef.current.notifications;
+              if (cfg.soundEnabled) {
+                playNotificationSound();
+              }
+              if (cfg.browserNotificationsEnabled) {
+                void sendBrowserNotification(latest.title, latest.message, latest.id);
+              }
+              setLiveAdminAlert(latest);
+            }
+          }
+        },
+        (error) => handleSnapshotError(error, OperationType.LIST, 'admin_notifications')
+      );
+
+      return () => {
+        unsubUsers();
+        unsubOffers();
+        unsubServices();
+        unsubAddMoney();
+        unsubRecharges();
+        unsubNidOrders();
+        unsubNotifs();
+      };
+    }
+
+    // Customer session: subscribe ONLY to own user doc, catalog, and own orders/requests
+    const unsubSelfUser = onSnapshot(
+      doc(db, 'portal_users', currentUser.id),
+      (snap) => {
+        setFirestoreQuotaExceeded(false);
+        if (snap.exists()) {
+          const selfUser = snap.data() as User;
+          setUsers((prev) => {
+            const idx = prev.findIndex((u) => u.id === selfUser.id);
+            if (idx === -1) return [selfUser, ...prev];
+            const copy = [...prev];
+            copy[idx] = selfUser;
+            return copy;
+          });
         }
       },
-      (error) => handleFirestoreError(error, OperationType.LIST, 'portal_users')
+      (error) => handleSnapshotError(error, OperationType.GET, `portal_users/${currentUser.id}`)
     );
 
     const unsubOffers = onSnapshot(
-      query(collection(db, 'offers'), limit(500)),
+      query(collection(db, 'offers'), limit(200)),
       (snap) => {
+        setFirestoreQuotaExceeded(false);
         const list = snap.docs.map((d) => d.data() as DriveOffer);
         list.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
         setOffers(list);
       },
-      (error) => handleFirestoreError(error, OperationType.LIST, 'offers')
+      (error) => handleSnapshotError(error, OperationType.LIST, 'offers')
     );
 
     const unsubServices = onSnapshot(
-      query(collection(db, 'digital_services'), limit(500)),
+      query(collection(db, 'digital_services'), limit(200)),
       (snap) => {
+        setFirestoreQuotaExceeded(false);
         const list = snap.docs.map((d) => d.data() as DigitalServiceItem);
         setDigitalServices(list);
       },
-      (error) => handleFirestoreError(error, OperationType.LIST, 'digital_services')
+      (error) => handleSnapshotError(error, OperationType.LIST, 'digital_services')
     );
 
     const unsubAddMoney = onSnapshot(
-      query(collection(db, 'add_money_requests'), limit(500)),
+      query(collection(db, 'add_money_requests'), where('userId', '==', currentUser.id), limit(100)),
       (snap) => {
+        setFirestoreQuotaExceeded(false);
         const list = snap.docs
           .map((d) => d.data() as AddMoneyRequest)
           .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
         setAddMoneyRequests(list);
       },
-      (error) => handleFirestoreError(error, OperationType.LIST, 'add_money_requests')
+      (error) => handleSnapshotError(error, OperationType.LIST, 'add_money_requests')
     );
 
     const unsubRecharges = onSnapshot(
-      query(collection(db, 'recharge_requests'), limit(500)),
+      query(collection(db, 'recharge_requests'), where('userId', '==', currentUser.id), limit(200)),
       (snap) => {
+        setFirestoreQuotaExceeded(false);
         const list = snap.docs
           .map((d) => d.data() as RechargeRequest)
           .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
         setRechargeRequests(list);
       },
-      (error) => handleFirestoreError(error, OperationType.LIST, 'recharge_requests')
+      (error) => handleSnapshotError(error, OperationType.LIST, 'recharge_requests')
     );
 
     const unsubNidOrders = onSnapshot(
-      query(collection(db, 'nid_orders'), limit(500)),
+      query(collection(db, 'nid_orders'), where('userId', '==', currentUser.id), limit(200)),
       (snap) => {
+        setFirestoreQuotaExceeded(false);
         const list = snap.docs
           .map((d) => d.data() as NidOrderRequest)
           .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
         setNidOrders(list);
       },
-      (error) => handleFirestoreError(error, OperationType.LIST, 'nid_orders')
-    );
-
-    const unsubNotifs = onSnapshot(
-      query(collection(db, 'admin_notifications'), limit(500)),
-      (snap) => {
-        const list = snap.docs
-          .map((d) => d.data() as AdminNotification)
-          .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
-        setNotifications(list);
-
-        if (seenNotifIdsRef.current === null) {
-          seenNotifIdsRef.current = new Set(list.map((n) => n.id));
-        } else {
-          const freshUnread = list.filter(
-            (n) => !n.read && !seenNotifIdsRef.current!.has(n.id)
-          );
-          for (const n of list) {
-            seenNotifIdsRef.current.add(n.id);
-          }
-
-          if (isAdminSessionRef.current && freshUnread.length > 0) {
-            const latest = freshUnread[0];
-            const cfg = settingsRef.current.notifications;
-            if (cfg.soundEnabled) {
-              playNotificationSound();
-            }
-            if (cfg.browserNotificationsEnabled) {
-              void sendBrowserNotification(latest.title, latest.message, latest.id);
-            }
-            setLiveAdminAlert(latest);
-          }
-        }
-      },
-      (error) => handleFirestoreError(error, OperationType.LIST, 'admin_notifications')
+      (error) => handleSnapshotError(error, OperationType.LIST, 'nid_orders')
     );
 
     return () => {
-      unsubSettings();
-      unsubUsers();
+      unsubSelfUser();
       unsubOffers();
       unsubServices();
       unsubAddMoney();
       unsubRecharges();
       unsubNidOrders();
-      unsubNotifs();
     };
-  }, []);
+  }, [currentUser?.id, isAdminSession, handleSnapshotError]);
 
   // Customer Real-Time Live Alert when their pending order/request changes to completed, approved, or rejected
   useEffect(() => {
@@ -516,15 +814,134 @@ export default function App() {
     }, 3500);
   };
 
+  // Auth helpers: server phone lookup & atomic registration preventing duplicates
+  const handleLookupUsersByPhone = async (phone: string): Promise<User[]> => {
+    const cleanPhone = normalizeBdPhone(phone);
+    try {
+      const snap = await getDocsFromServer(
+        query(collection(db, 'portal_users'), where('phone', '==', cleanPhone), limit(10))
+      );
+      setFirestoreQuotaExceeded(false);
+      return snap.docs.map((d) => d.data() as User);
+    } catch (error) {
+      if (isQuotaError(error)) {
+        setFirestoreQuotaExceeded(true);
+        throw error;
+      }
+      return [];
+    }
+  };
+
+  const handleCheckAndDeleteExpiredUser = useCallback(
+    async (user: User): Promise<boolean> => {
+      if (user.role === 'admin' || user.phone === '01844868379') return false;
+      if (!user.requiresFirstAddMoney || user.hasAddedMoney) return false;
+      if ((user.balance || 0) > 0) {
+        void updateDoc(doc(db, 'portal_users', user.id), {
+          hasAddedMoney: true,
+          requiresFirstAddMoney: false,
+        }).catch(() => {});
+        return false;
+      }
+
+      let userRequests: AddMoneyRequest[] = addMoneyRequests.filter((r) => r.userId === user.id);
+      try {
+        const reqSnap = await getDocsFromServer(
+          query(collection(db, 'add_money_requests'), where('userId', '==', user.id), limit(25))
+        );
+        userRequests = reqSnap.docs.map((d) => d.data() as AddMoneyRequest);
+      } catch {
+        // Fallback to snapshot requests
+      }
+
+      if (userRequests.some((r) => r.status === 'approved')) {
+        void updateDoc(doc(db, 'portal_users', user.id), {
+          hasAddedMoney: true,
+          requiresFirstAddMoney: false,
+        }).catch(() => {});
+        return false;
+      }
+
+      if (isUserExpiredUnfunded(user, userRequests)) {
+        try {
+          await deleteDoc(doc(db, 'portal_users', user.id));
+        } catch {
+          // Ignore if already deleted
+        }
+        return true;
+      }
+      return false;
+    },
+    [addMoneyRequests, isUserExpiredUnfunded]
+  );
+
+  const handleRegisterUser = async (newUser: User): Promise<string | null> => {
+    const cleanPhone = normalizeBdPhone(newUser.phone);
+    const deterministicId = `user-${cleanPhone}`;
+    const candidateUser: User = {
+      ...newUser,
+      id: deterministicId,
+      phone: cleanPhone,
+    };
+
+    try {
+      // 1. Query Firestore server directly so stale/cached state can never allow duplicates
+      const existingByPhone = await getDocsFromServer(
+        query(collection(db, 'portal_users'), where('phone', '==', cleanPhone), limit(5))
+      );
+      if (!existingByPhone.empty) {
+        let hasActiveAccount = false;
+        for (const docSnap of existingByPhone.docs) {
+          const wasExpired = await handleCheckAndDeleteExpiredUser(docSnap.data() as User);
+          if (!wasExpired) {
+            hasActiveAccount = true;
+          }
+        }
+        if (hasActiveAccount) {
+          return 'এই মোবাইল নাম্বারে ইতোমধ্যে একাউন্ট খোলা আছে! অনুগ্রহ করে লগইন করুন।';
+        }
+      }
+
+      const cloudDoc = await toCloudUserDoc(candidateUser);
+      const userDocRef = doc(db, 'portal_users', deterministicId);
+
+      // 2. Atomic transaction guarantees simultaneous clicks/devices cannot create duplicates
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(userDocRef);
+        if (snap.exists()) {
+          throw new Error('DUPLICATE_PHONE');
+        }
+        tx.set(userDocRef, cloudDoc);
+      });
+
+      setCurrentUser(cloudDoc);
+      setCurrentView('user');
+      showToast(`স্বাগতম, ${cloudDoc.name}! আপনার নতুন একাউন্ট তৈরি হয়েছে।`);
+      return null;
+    } catch (error: any) {
+      if (error?.message === 'DUPLICATE_PHONE') {
+        return 'এই মোবাইল নাম্বারে ইতোমধ্যে একাউন্ট খোলা আছে! অনুগ্রহ করে লগইন করুন।';
+      }
+      handleFirestoreError(error, OperationType.CREATE, `portal_users/${deterministicId}`);
+      return 'অ্যাকাউন্ট তৈরি করতে সমস্যা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।';
+    }
+  };
+
   // Auth handlers
   const handleLogin = async (user: User, openAdmin: boolean = false) => {
-    const existsInCloud = users.some((u) => u.id === user.id);
-    if (!existsInCloud) {
+    if (user.id === 'user-admin' && !users.some((u) => u.id === user.id && Boolean(u.passwordHash))) {
       try {
-        const cloudDoc = await toCloudUserDoc(user);
-        await setDoc(doc(db, 'portal_users', user.id), cloudDoc);
+        const existingSnap = await getDoc(doc(db, 'portal_users', user.id));
+        if (!existingSnap.exists()) {
+          const cloudDoc = await toCloudUserDoc(user);
+          await setDoc(doc(db, 'portal_users', user.id), cloudDoc);
+        }
       } catch (error) {
-        handleFirestoreError(error, OperationType.CREATE, `portal_users/${user.id}`);
+        if (isQuotaError(error)) {
+          setFirestoreQuotaExceeded(true);
+        } else {
+          handleFirestoreError(error, OperationType.CREATE, `portal_users/${user.id}`);
+        }
       }
     }
 
@@ -974,6 +1391,11 @@ export default function App() {
   }) => {
     if (!currentUser) return;
 
+    if (!Number.isFinite(amount) || amount < 100) {
+      showToast('সর্বনিম্ন ১০০ টাকা অ্যাড মানি করা যাবে।', 'error');
+      return;
+    }
+
     const newReq: AddMoneyRequest = sanitizeForFirestore({
       id: `am-${Date.now()}`,
       userId: currentUser.id,
@@ -1026,6 +1448,8 @@ export default function App() {
       try {
         await updateDoc(doc(db, 'portal_users', targetUser.id), {
           balance: targetUser.balance + req.amount,
+          hasAddedMoney: true,
+          requiresFirstAddMoney: false,
         });
       } catch (error) {
         handleFirestoreError(error, OperationType.UPDATE, `portal_users/${targetUser.id}`);
@@ -1238,9 +1662,14 @@ export default function App() {
     const targetUser = users.find((u) => u.id === userId);
     if (!targetUser) return;
     const newBal = Math.max(0, targetUser.balance + deltaAmount);
+    const updatePayload: Partial<User> = { balance: newBal };
+    if (deltaAmount > 0 || newBal > 0) {
+      updatePayload.hasAddedMoney = true;
+      updatePayload.requiresFirstAddMoney = false;
+    }
 
     try {
-      await updateDoc(doc(db, 'portal_users', userId), { balance: newBal });
+      await updateDoc(doc(db, 'portal_users', userId), updatePayload);
       showToast(`গ্রাহক ব্যালেন্স ${deltaAmount >= 0 ? '+' : ''}${formatTaka(deltaAmount)} সমন্বয় করা হয়েছে!`);
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `portal_users/${userId}`);
@@ -1262,6 +1691,19 @@ export default function App() {
       );
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `portal_users/${userId}`);
+    }
+  };
+
+  // Admin Actions: Delete Customer Account (e.g. cleanup duplicate 0-balance accounts)
+  const handleDeleteUser = async (userId: string) => {
+    const targetUser = users.find((u) => u.id === userId);
+    if (!targetUser || targetUser.role === 'admin' || targetUser.phone === '01844868379') return;
+
+    try {
+      await deleteDoc(doc(db, 'portal_users', userId));
+      showToast(`${targetUser.name} (${targetUser.phone}) অ্যাকাউন্টটি মুছে ফেলা হয়েছে।`, 'info');
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `portal_users/${userId}`);
     }
   };
 
@@ -1470,8 +1912,21 @@ export default function App() {
   if (!currentUser) {
     return (
       <div className="min-h-screen text-slate-800 selection:bg-indigo-500 selection:text-white">
+        {firestoreQuotaExceeded && (
+          <div className="bg-amber-50 border-b-2 border-amber-300 px-4 py-3 text-amber-950">
+            <div className="max-w-4xl mx-auto flex items-start gap-2.5 text-xs sm:text-sm">
+              <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+              <p className="leading-relaxed font-semibold">
+                ডাটাবেসের আজকের ফ্রি ডেইলি রিড কোটা শেষ হয়ে গেছে! আপনার সব গ্রাহক, ডিজিটাল সেবা ও লেনদেন ডাটাবেসে নিরাপদ আছে—আগামীকাল কোটা রিসেট হলেই সব তথ্য আবার স্বাভাবিকভাবে দেখা যাবে।
+              </p>
+            </div>
+          </div>
+        )}
         <AuthSection
           onLogin={handleLogin}
+          onRegister={handleRegisterUser}
+          onLookupUsersByPhone={handleLookupUsersByPhone}
+          onCheckAndDeleteExpiredUser={handleCheckAndDeleteExpiredUser}
           availableUsers={users}
           whatsappNumber={settings.whatsappNumber || '+8801844868379'}
         />
@@ -1510,6 +1965,21 @@ export default function App() {
 
       {/* 3. Main Content Container */}
       <main className="flex-1 max-w-5xl w-full mx-auto p-4 sm:p-6 lg:p-8">
+        {firestoreQuotaExceeded && (
+          <div className="mb-5 rounded-2xl border-2 border-amber-300 bg-amber-50 p-4 text-amber-950 shadow-xs">
+            <div className="flex items-start gap-3">
+              <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+              <div className="space-y-1 text-xs sm:text-sm">
+                <p className="font-extrabold">
+                  ডাটাবেসের আজকের ফ্রি ডেইলি রিড কোটা শেষ হয়ে যাওয়ায় লাইভ তালিকা লোড করা যাচ্ছে না!
+                </p>
+                <p className="text-amber-900 leading-relaxed">
+                  চিন্তার কোনো কারণ নেই—আপনার আগের সকল গ্রাহক ও ২৫টি ডিজিটাল সেবা ডাটাবেসে সম্পূর্ণ নিরাপদ আছে (কিছুই ডিলিট হয়নি)। আগামীকাল ফ্রি কোটা রিসেট হলেই সব ডাটা আবার দেখা যাবে।
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
         {currentUser.role === 'admin' && currentUser.phone === '01844868379' && currentView === 'admin' ? (
           <AdminPanel
             users={users}
@@ -1534,6 +2004,7 @@ export default function App() {
             onDeleteOffer={handleDeleteOffer}
             onAdjustUserBalance={handleAdjustUserBalance}
             onToggleBlockUser={handleToggleBlockUser}
+            onDeleteUser={handleDeleteUser}
             onResetUserPassword={handleResetUserPassword}
             onOpenChangePassword={() => setShowChangePasswordModal(true)}
             onUpdateSettings={handleUpdateSettings}

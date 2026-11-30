@@ -62,7 +62,7 @@ import {
   AdminNotification,
   NotificationSettings,
 } from '../types/telecom';
-import { formatTaka, formatDateTime, OPERATORS } from '../utils/telecomUtils';
+import { formatTaka, formatDateTime, normalizeBdPhone, OPERATORS } from '../utils/telecomUtils';
 import { generateSampleNidPdf, readFileAsDataUrl } from '../utils/pdfHelper';
 import { downloadOrderFile } from '../utils/cloudFileService';
 import { hashPassword } from '../utils/passwordHelper';
@@ -129,6 +129,7 @@ interface AdminPanelProps {
   onDeleteOffer: (offerId: string) => void;
   onAdjustUserBalance: (userId: string, deltaAmount: number, reason: string) => void;
   onToggleBlockUser: (userId: string, blocked: boolean) => void;
+  onDeleteUser: (userId: string) => Promise<void> | void;
   onResetUserPassword: (userId: string, newPasswordHash: string) => Promise<void> | void;
   onOpenChangePassword: () => void;
   onUpdateSettings: (newSettings: Partial<AppSettings>) => void;
@@ -169,6 +170,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   onDeleteOffer,
   onAdjustUserBalance,
   onToggleBlockUser,
+  onDeleteUser,
   onResetUserPassword,
   onOpenChangePassword,
   onUpdateSettings,
@@ -342,6 +344,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [showResetPass, setShowResetPass] = useState(false);
   const [resetPassError, setResetPassError] = useState<string | null>(null);
   const [isResettingPass, setIsResettingPass] = useState(false);
+  const [deletingUser, setDeletingUser] = useState<User | null>(null);
+  const [isDeletingUser, setIsDeletingUser] = useState(false);
 
   // Settings form state
   const [noticeInput, setNoticeInput] = useState(settings.noticeText);
@@ -1996,6 +2000,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       {/* TAB 7: USERS */}
       {adminTab === 'users' && (() => {
         const q = userSearchQuery.trim().toLowerCase();
+        const phoneCounts = new Map<string, number>();
+        for (const usr of users) {
+          const norm = normalizeBdPhone(usr.phone);
+          phoneCounts.set(norm, (phoneCounts.get(norm) || 0) + 1);
+        }
+        const duplicatePhoneCount = Array.from(phoneCounts.values()).filter((c) => c > 1).length;
+
         const filteredUsers = users.filter((u) => {
           if (userStatusFilter === 'active' && u.isBlocked) return false;
           if (userStatusFilter === 'blocked' && !u.isBlocked) return false;
@@ -2012,7 +2023,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           <div className="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-5 md:p-6 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <h3 className="font-bold text-base text-slate-900">গ্রাহক তালিকা, পাসওয়ার্ড ও ওয়ালেট নিয়ন্ত্রণ</h3>
                   <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
                     মোট {users.length} জন
@@ -2024,10 +2035,20 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   )}
                 </div>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  গ্রাহক খুঁজুন, ব্যালেন্স সমন্বয় করুন, ভুলে যাওয়া পাসওয়ার্ড রিসেট করুন বা অ্যাকাউন্ট ব্লক/আনব্লক করুন
+                  গ্রাহক খুঁজুন, ব্যালেন্স সমন্বয় করুন, পাসওয়ার্ড রিসেট করুন বা ডুপ্লিকেট/অপ্রয়োজনীয় অ্যাকাউন্ট মুছে দিন
                 </p>
               </div>
             </div>
+
+            {duplicatePhoneCount > 0 && (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-bold">ডুপ্লিকেট নাম্বার শনাক্ত হয়েছে ({duplicatePhoneCount}টি নাম্বার):</span>{' '}
+                  আগে একসাথে ডাবল ক্লিক বা ক্যাশের কারণে একই নাম্বারে একাধিক একাউন্ট তৈরি হয়েছিল (নতুন রেজিস্ট্রেশনে এটি স্থায়ীভাবে বন্ধ করা হয়েছে)। নিচে "ডুপ্লিকেট" চিহ্নিত ০ টাকা ব্যালেন্সের অতিরিক্ত অ্যাকাউন্টটি চাইলে মুছে ফেলতে পারেন।
+                </div>
+              </div>
+            )}
 
             {/* Search & Status Filter Bar */}
             <div className="flex flex-col sm:flex-row gap-2.5">
@@ -2094,19 +2115,25 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   ) : (
                     filteredUsers.map((u) => {
                       const isPrimaryAdmin = u.role === 'admin' || u.phone === '01844868379';
+                      const isDuplicatePhone = (phoneCounts.get(normalizeBdPhone(u.phone)) || 0) > 1;
                       return (
                         <tr
                           key={u.id}
                           className={`transition-colors ${
-                            u.isBlocked ? 'bg-rose-50/40' : 'hover:bg-slate-50/70'
+                            u.isBlocked ? 'bg-rose-50/40' : isDuplicatePhone ? 'bg-amber-50/40' : 'hover:bg-slate-50/70'
                           }`}
                         >
                           <td className="p-3">
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <span className="font-bold text-slate-900">{u.name}</span>
                               {isPrimaryAdmin && (
                                 <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold border border-amber-200">
                                   ADMIN
+                                </span>
+                              )}
+                              {isDuplicatePhone && !isPrimaryAdmin && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold border border-amber-300">
+                                  ডুপ্লিকেট
                                 </span>
                               )}
                             </div>
@@ -2122,10 +2149,25 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                 <span>ব্লকড</span>
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 border border-emerald-200">
-                                <CheckCircle2 className="w-3 h-3" />
-                                <span>সক্রিয়</span>
-                              </span>
+                              <div className="flex flex-wrap items-center gap-1">
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 border border-emerald-200">
+                                  <CheckCircle2 className="w-3 h-3" />
+                                  <span>সক্রিয়</span>
+                                </span>
+                                {!isPrimaryAdmin &&
+                                  u.requiresFirstAddMoney &&
+                                  !u.hasAddedMoney &&
+                                  (u.balance || 0) <= 0 &&
+                                  !addMoneyRequests.some((r) => r.userId === u.id && r.status === 'approved') && (
+                                    <span
+                                      title="নতুন অ্যাকাউন্ট — ২৪ ঘন্টার মধ্যে ৳১০০+ অ্যাড মানি না করলে অটো ডিলিট হবে"
+                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200"
+                                    >
+                                      <Clock className="w-3 h-3" />
+                                      <span>রেড অ্যালার্ট</span>
+                                    </span>
+                                  )}
+                              </div>
                             )}
                           </td>
                           <td className="p-3 font-bold font-mono-nums text-indigo-700">
@@ -2155,18 +2197,28 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                 <span>পাসওয়ার্ড</span>
                               </button>
                               {!isPrimaryAdmin && (
-                                <button
-                                  type="button"
-                                  onClick={() => onToggleBlockUser(u.id, !u.isBlocked)}
-                                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 border transition-colors ${
-                                    u.isBlocked
-                                      ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200'
-                                      : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'
-                                  }`}
-                                >
-                                  <Ban className="w-3 h-3" />
-                                  <span>{u.isBlocked ? 'আনব্লক' : 'ব্লক'}</span>
-                                </button>
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => onToggleBlockUser(u.id, !u.isBlocked)}
+                                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 border transition-colors ${
+                                      u.isBlocked
+                                        ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200'
+                                        : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'
+                                    }`}
+                                  >
+                                    <Ban className="w-3 h-3" />
+                                    <span>{u.isBlocked ? 'আনব্লক' : 'ব্লক'}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setDeletingUser(u)}
+                                    className="px-2 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 border border-slate-200 bg-white hover:bg-rose-50 text-slate-600 hover:text-rose-700 hover:border-rose-200 transition-colors"
+                                    title="অ্যাকাউন্ট মুছে ফেলুন"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </>
                               )}
                             </div>
                           </td>
@@ -4045,6 +4097,63 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ADMIN DELETE USER CONFIRMATION MODAL */}
+      {deletingUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-6 text-slate-800 shadow-2xl border border-slate-200 animate-in fade-in zoom-in duration-150">
+            <div className="flex items-center gap-2.5 mb-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h4 className="font-bold text-base text-slate-900 leading-tight">অ্যাকাউন্ট মুছে ফেলুন?</h4>
+                <p className="text-[11px] text-slate-500">
+                  {deletingUser.name} ({deletingUser.phone})
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1 mb-4">
+              <div className="flex justify-between">
+                <span className="text-slate-500">বর্তমান ব্যালেন্স:</span>
+                <span className="font-bold font-mono-nums text-indigo-700">{formatTaka(deletingUser.balance)}</span>
+              </div>
+              {deletingUser.balance > 0 && (
+                <p className="text-rose-700 font-semibold pt-1">
+                  সতর্কতা: এই অ্যাকাউন্টে ব্যালেন্স রয়েছে! মুছে ফেললে অ্যাকাউন্টটি আর লগইন করা যাবে না।
+                </p>
+              )}
+            </div>
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setDeletingUser(null)}
+                className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 rounded-xl font-semibold text-slate-700 text-xs"
+              >
+                বাতিল
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingUser}
+                onClick={async () => {
+                  setIsDeletingUser(true);
+                  try {
+                    await onDeleteUser(deletingUser.id);
+                    setDeletingUser(null);
+                  } finally {
+                    setIsDeletingUser(false);
+                  }
+                }}
+                className="flex-1 py-2.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white rounded-xl font-bold text-xs transition-colors"
+              >
+                {isDeletingUser ? 'মুছে ফেলা হচ্ছে...' : 'হ্যাঁ, মুছে ফেলুন'}
+              </button>
+            </div>
           </div>
         </div>
       )}

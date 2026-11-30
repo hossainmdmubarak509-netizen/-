@@ -135,7 +135,10 @@ service cloud.firestore {
 
     function isValidPortalUser(data) {
       return data.keys().hasAll(['id', 'name', 'phone', 'email', 'role', 'balance', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'name', 'phone', 'email', 'role', 'balance', 'passwordHash', 'isBlocked', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'name', 'phone', 'email', 'role', 'balance', 'passwordHash',
+          'isBlocked', 'requiresFirstAddMoney', 'firstAddMoneyDeadline', 'hasAddedMoney', 'createdAt'
+        ]) &&
         isValidId(data.id) &&
         isStr(data.name, 1, 150) &&
         isStr(data.phone, 5, 30) &&
@@ -144,6 +147,9 @@ service cloud.firestore {
         isNum(data.balance, 0, 100000000) &&
         (!('passwordHash' in data) || isStr(data.passwordHash, 16, 128)) &&
         (!('isBlocked' in data) || data.isBlocked is bool) &&
+        (!('requiresFirstAddMoney' in data) || data.requiresFirstAddMoney is bool) &&
+        (!('firstAddMoneyDeadline' in data) || isStr(data.firstAddMoneyDeadline, 0, 64)) &&
+        (!('hasAddedMoney' in data) || data.hasAddedMoney is bool) &&
         isStr(data.createdAt, 1, 64);
     }
 
@@ -326,7 +332,8 @@ service cloud.firestore {
         incoming().phone == existing().phone &&
         incoming().createdAt == existing().createdAt &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'name', 'email', 'balance', 'role', 'passwordHash', 'isBlocked'
+          'name', 'email', 'balance', 'role', 'passwordHash', 'isBlocked',
+          'requiresFirstAddMoney', 'firstAddMoneyDeadline', 'hasAddedMoney'
         ]);
       allow delete: if isValidId(userId) && existing() is map;
     }
@@ -334,7 +341,7 @@ service cloud.firestore {
     match /add_money_requests/{requestId} {
       allow get: if isValidId(requestId);
       allow list: if request.query.limit is int && request.query.limit >= 1 && request.query.limit <= 500;
-      allow create: if isValidId(requestId) && isValidAddMoney(incoming()) && incoming().id == requestId;
+      allow create: if isValidId(requestId) && isValidAddMoney(incoming()) && incoming().id == requestId && incoming().amount >= 100;
       allow update: if isValidId(requestId) && isValidAddMoney(incoming()) &&
         incoming().id == existing().id &&
         incoming().userId == existing().userId &&

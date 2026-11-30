@@ -1,5 +1,5 @@
-import React from 'react';
-import { Wallet, Plus, Zap, Tag, History, Smartphone, FileText, LogOut, ExternalLink, Headphones, KeyRound } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Wallet, Plus, Zap, Tag, History, Smartphone, FileText, LogOut, ExternalLink, Headphones, KeyRound, AlertTriangle, Clock } from 'lucide-react';
 import {
   User,
   DriveOffer,
@@ -85,10 +85,89 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
 }) => {
   const isDedicatedNidOrderPage = activeTab === 'nid-services' && Boolean(selectedNidServiceId);
 
+  const hasApprovedAddMoney = userAddMoney.some((a) => a.status === 'approved');
+  const pendingAddMoney = userAddMoney.find((a) => a.status === 'pending');
+  const needsFirstAddMoneyAlert =
+    currentUser.role !== 'admin' &&
+    currentUser.phone !== '01844868379' &&
+    currentUser.requiresFirstAddMoney === true &&
+    !currentUser.hasAddedMoney &&
+    (currentUser.balance || 0) <= 0 &&
+    !hasApprovedAddMoney;
+
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!needsFirstAddMoneyAlert) return;
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [needsFirstAddMoneyAlert]);
+
+  const deadlineMs = currentUser.firstAddMoneyDeadline
+    ? Date.parse(currentUser.firstAddMoneyDeadline)
+    : Date.parse(currentUser.createdAt) + 24 * 60 * 60 * 1000;
+  const remainingMs = Math.max(0, deadlineMs - nowMs);
+  const remHours = Math.floor(remainingMs / (1000 * 60 * 60));
+  const remMinutes = Math.floor((remainingMs % (1000 * 60 * 60)) / (1000 * 60));
+  const remSeconds = Math.floor((remainingMs % (1000 * 60)) / 1000);
+  const formattedCountdown = `${String(remHours).padStart(2, '0')} ঘণ্টা ${String(remMinutes).padStart(2, '0')} মিনিট ${String(remSeconds).padStart(2, '0')} সেকেন্ড`;
+
   return (
     <div className="space-y-6">
       {/* Real-Time Digital Clock & Date */}
       <LiveClockWidget variant="customer" />
+
+      {/* Persistent Red Alert until Customer completes first Add Money (min ৳100 within 24h) */}
+      {needsFirstAddMoneyAlert && (
+        <div className="rounded-2xl border-2 border-rose-500 bg-gradient-to-r from-rose-600 via-red-600 to-rose-700 text-white p-4 sm:p-5 shadow-lg animate-in fade-in duration-200">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/30 flex items-center justify-center shrink-0 animate-pulse">
+                <AlertTriangle className="w-5 h-5 text-amber-200" />
+              </div>
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-white text-rose-700">
+                    RED ALERT · জরুরী সতর্কবার্তা
+                  </span>
+                  {!pendingAddMoney && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold font-mono-nums px-2.5 py-0.5 rounded-full bg-rose-950/60 border border-rose-300/40 text-amber-200">
+                      <Clock className="w-3 h-3" />
+                      <span>বাকি সময়: {formattedCountdown}</span>
+                    </span>
+                  )}
+                </div>
+                <h4 className="font-extrabold text-sm sm:text-base leading-snug">
+                  {pendingAddMoney
+                    ? `আপনার ${formatTaka(pendingAddMoney.amount)} অ্যাড মানি রিকোয়েস্ট এডমিন অনুমোদনের অপেক্ষায় আছে`
+                    : 'অ্যাকাউন্ট সচল রাখতে ২৪ ঘন্টার মধ্যে সর্বনিম্ন ৳১০০ অ্যাড মানি করুন!'}
+                </h4>
+                <p className="text-xs text-rose-100 leading-relaxed">
+                  {pendingAddMoney
+                    ? 'এডমিন আপনার পেমেন্ট যাচাই করে অনুমোদন দেওয়ার সাথে সাথেই এই রেড অ্যালার্টটি সরে যাবে।'
+                    : 'নতুন অ্যাকাউন্ট খোলার ২৪ ঘন্টার মধ্যে টাকা অ্যাড না করলে আপনার অ্যাকাউন্টটি স্বয়ংক্রিয়ভাবে ডিলিট হয়ে যাবে।'}
+                </p>
+              </div>
+            </div>
+
+            {activeTab !== 'add-money' && (
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectNidService?.(undefined);
+                  onTabChange('add-money');
+                }}
+                className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-rose-50 text-rose-700 font-extrabold text-xs shadow-md transition-colors"
+              >
+                <Wallet className="w-4 h-4" />
+                <span>{pendingAddMoney ? 'অ্যাড মানি স্ট্যাটাস দেখুন' : 'এখনই অ্যাড মানি করুন (৳১০০+)'}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {!isDedicatedNidOrderPage && (
         <>

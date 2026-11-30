@@ -48,6 +48,9 @@ export interface User {
   password?: string;
   passwordHash?: string;
   isBlocked?: boolean;
+  requiresFirstAddMoney?: boolean;
+  firstAddMoneyDeadline?: string;
+  hasAddedMoney?: boolean;
   createdAt: string;
 }
 
