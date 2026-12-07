@@ -124,10 +124,34 @@ export default function App() {
   const [notifications, setNotifications] = useState<AdminNotification[]>([]);
   const [settings, setSettings] = useState<AppSettings>(INITIAL_SETTINGS);
 
-  const [currentView, setCurrentView] = useState<'user' | 'admin'>(() =>
-    currentUser?.role === 'admin' && currentUser?.phone === '01844868379' ? 'admin' : 'user'
-  );
-  const [activeTab, setActiveTab] = useState<'recharge' | 'offers' | 'nid-services' | 'add-money' | 'history'>('recharge');
+  const [currentView, setCurrentView] = useState<'user' | 'admin'>(() => {
+    const isAdmin = currentUser?.role === 'admin' && currentUser?.phone === '01844868379';
+    if (!isAdmin) return 'user';
+    try {
+      const savedView = sessionStorage.getItem('bd_telecom_current_view');
+      if (savedView === 'user' || savedView === 'admin') return savedView;
+    } catch {
+      // Ignore storage error
+    }
+    return 'admin';
+  });
+  const [activeTab, setActiveTab] = useState<'recharge' | 'offers' | 'nid-services' | 'add-money' | 'history'>(() => {
+    try {
+      const savedTab = sessionStorage.getItem('bd_telecom_active_tab');
+      if (
+        savedTab === 'recharge' ||
+        savedTab === 'offers' ||
+        savedTab === 'nid-services' ||
+        savedTab === 'add-money' ||
+        savedTab === 'history'
+      ) {
+        return savedTab;
+      }
+    } catch {
+      // Ignore storage error
+    }
+    return 'recharge';
+  });
   const [selectedNidServiceId, setSelectedNidServiceId] = useState<string | undefined>(undefined);
   const [isSideMenuOpen, setIsSideMenuOpen] = useState(false);
   const [selectedReceipt, setSelectedReceipt] = useState<RechargeRequest | AddMoneyRequest | NidOrderRequest | null>(null);
@@ -206,6 +230,15 @@ export default function App() {
       // Ignore localStorage quota issues
     }
   }, [currentUser, restoringSessionId]);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('bd_telecom_current_view', currentView);
+      sessionStorage.setItem('bd_telecom_active_tab', activeTab);
+    } catch {
+      // Ignore storage error
+    }
+  }, [currentView, activeTab]);
 
   // Restore saved customer session on reload via single doc read (1 read)
   useEffect(() => {
@@ -388,30 +421,49 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [isAdminSession, users, addMoneyRequests, isUserExpiredUnfunded]);
 
-  const buildMergedSettings = useCallback((data: Partial<AppSettings>): AppSettings => {
-    return {
-      noticeText: data.noticeText ?? INITIAL_SETTINGS.noticeText,
-      noticeEnabled: data.noticeEnabled ?? INITIAL_SETTINGS.noticeEnabled,
-      popupNoticeId: data.popupNoticeId ?? INITIAL_SETTINGS.popupNoticeId,
-      popupNoticeTitle: data.popupNoticeTitle ?? INITIAL_SETTINGS.popupNoticeTitle,
-      popupNoticeText: data.popupNoticeText ?? INITIAL_SETTINGS.popupNoticeText,
-      popupNoticeEnabled: data.popupNoticeEnabled ?? INITIAL_SETTINGS.popupNoticeEnabled,
-      popupNoticeSentAt: data.popupNoticeSentAt ?? INITIAL_SETTINGS.popupNoticeSentAt,
-      whatsappNumber: data.whatsappNumber ?? INITIAL_SETTINGS.whatsappNumber,
-      paymentNumbers: {
-        ...INITIAL_SETTINGS.paymentNumbers,
-        ...(data.paymentNumbers || {}),
-      },
-      nidFees: {
-        ...INITIAL_SETTINGS.nidFees,
-        ...(data.nidFees || {}),
-      },
-      notifications: {
-        ...INITIAL_SETTINGS.notifications,
-        ...(data.notifications || {}),
-      },
+  const legacyPaymentUpgradedRef = useRef(false);
+
+  const normalizePaymentNumbers = useCallback((raw?: Partial<AppSettings['paymentNumbers']>) => {
+    const LEGACY_PLACEHOLDERS: Record<string, string> = {
+      '01700-112233 (Personal)': '01844868379 (Personal)',
+      '01800-445566 (Personal)': '01844868379 (Personal)',
+      '01600-334455 (Personal)': '01844868379 (Personal)',
     };
+    const merged = {
+      ...INITIAL_SETTINGS.paymentNumbers,
+      ...(raw || {}),
+    };
+    const bKash = LEGACY_PLACEHOLDERS[merged.bKash] || merged.bKash || '01844868379 (Personal)';
+    const Nagad = LEGACY_PLACEHOLDERS[merged.Nagad] || merged.Nagad || '01844868379 (Personal)';
+    const Rocket = merged.Rocket || INITIAL_SETTINGS.paymentNumbers.Rocket;
+    const Upay = LEGACY_PLACEHOLDERS[merged.Upay] || merged.Upay || '01844868379 (Personal)';
+    return { bKash, Nagad, Rocket, Upay };
   }, []);
+
+  const buildMergedSettings = useCallback(
+    (data: Partial<AppSettings>): AppSettings => {
+      return {
+        noticeText: data.noticeText ?? INITIAL_SETTINGS.noticeText,
+        noticeEnabled: data.noticeEnabled ?? INITIAL_SETTINGS.noticeEnabled,
+        popupNoticeId: data.popupNoticeId ?? INITIAL_SETTINGS.popupNoticeId,
+        popupNoticeTitle: data.popupNoticeTitle ?? INITIAL_SETTINGS.popupNoticeTitle,
+        popupNoticeText: data.popupNoticeText ?? INITIAL_SETTINGS.popupNoticeText,
+        popupNoticeEnabled: data.popupNoticeEnabled ?? INITIAL_SETTINGS.popupNoticeEnabled,
+        popupNoticeSentAt: data.popupNoticeSentAt ?? INITIAL_SETTINGS.popupNoticeSentAt,
+        whatsappNumber: data.whatsappNumber ?? INITIAL_SETTINGS.whatsappNumber,
+        paymentNumbers: normalizePaymentNumbers(data.paymentNumbers),
+        nidFees: {
+          ...INITIAL_SETTINGS.nidFees,
+          ...(data.nidFees || {}),
+        },
+        notifications: {
+          ...INITIAL_SETTINGS.notifications,
+          ...(data.notifications || {}),
+        },
+      };
+    },
+    [normalizePaymentNumbers]
+  );
 
   // Boot lightweight connection check, SW registration, and global settings listener
   useEffect(() => {
@@ -423,8 +475,25 @@ export default function App() {
       (snap) => {
         setFirestoreQuotaExceeded(false);
         if (snap.exists()) {
-          const next = buildMergedSettings(snap.data() as Partial<AppSettings>);
+          const rawData = snap.data() as Partial<AppSettings>;
+          const next = buildMergedSettings(rawData);
           setSettings((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+
+          if (
+            isAdminSessionRef.current &&
+            !legacyPaymentUpgradedRef.current &&
+            rawData.paymentNumbers &&
+            (rawData.paymentNumbers.bKash === '01700-112233 (Personal)' ||
+              rawData.paymentNumbers.Nagad === '01800-445566 (Personal)' ||
+              rawData.paymentNumbers.Upay === '01600-334455 (Personal)')
+          ) {
+            legacyPaymentUpgradedRef.current = true;
+            void updateDoc(doc(db, 'settings', 'app'), {
+              paymentNumbers: next.paymentNumbers,
+            }).catch(() => {
+              legacyPaymentUpgradedRef.current = false;
+            });
+          }
         }
       },
       (error) => handleSnapshotError(error, OperationType.GET, 'settings/app')
@@ -965,6 +1034,14 @@ export default function App() {
     setDismissedPopupNoticeKey(null);
     setCurrentUser(null);
     setCurrentView('user');
+    setActiveTab('recharge');
+    try {
+      sessionStorage.removeItem('bd_telecom_current_view');
+      sessionStorage.removeItem('bd_telecom_active_tab');
+      sessionStorage.removeItem('bd_telecom_admin_tab');
+    } catch {
+      // Ignore storage error
+    }
     showToast('সফলভাবে লগআউট হয়েছে।', 'info');
   };
 

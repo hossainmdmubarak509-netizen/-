@@ -249,10 +249,10 @@ export const INITIAL_SETTINGS: AppSettings = {
   popupNoticeEnabled: true,
   popupNoticeSentAt: new Date().toISOString(),
   paymentNumbers: {
-    bKash: '01700-112233 (Personal)',
-    Nagad: '01800-445566 (Personal)',
+    bKash: '01844868379 (Personal)',
+    Nagad: '01844868379 (Personal)',
     Rocket: '01900-778899 (Personal)',
-    Upay: '01600-334455 (Personal)',
+    Upay: '01844868379 (Personal)',
   },
   nidFees: {
     nid_pdf: 100,

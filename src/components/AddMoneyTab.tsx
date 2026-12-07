@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Wallet, Copy, Check, AlertCircle, ArrowRight, ShieldCheck, Clock, CheckCircle2, XCircle, Download } from 'lucide-react';
 import { PaymentMethod, User, AddMoneyRequest, AppSettings } from '../types/telecom';
+import { INITIAL_SETTINGS } from '../data/initialData';
 import { formatTaka, formatDateTime, isValidBdPhone } from '../utils/telecomUtils';
 import { downloadOrderFile } from '../utils/cloudFileService';
 
@@ -58,7 +59,7 @@ export const AddMoneyTab: React.FC<AddMoneyTabProps> = ({
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const activePaymentNumber = settings.paymentNumbers[method] || '01700-112233 (Personal)';
+  const activePaymentNumber = settings.paymentNumbers[method] || INITIAL_SETTINGS.paymentNumbers[method];
 
   const handleCopyNumber = () => {
     const match = activePaymentNumber.match(/01[0-9-]+/);
