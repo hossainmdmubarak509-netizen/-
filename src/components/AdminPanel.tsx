@@ -132,7 +132,7 @@ interface AdminPanelProps {
   onDeleteUser: (userId: string) => Promise<void> | void;
   onResetUserPassword: (userId: string, newPasswordHash: string) => Promise<void> | void;
   onOpenChangePassword: () => void;
-  onUpdateSettings: (newSettings: Partial<AppSettings>) => void;
+  onUpdateSettings: (newSettings: Partial<AppSettings>) => Promise<boolean> | boolean | void;
   onMarkAllNotificationsAsRead: () => void;
   onMarkNotificationAsRead: (id: string) => void;
   onDeleteNotification: (id: string) => void;
@@ -355,7 +355,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [popupEnabledInput, setPopupEnabledInput] = useState(settings.popupNoticeEnabled ?? true);
   const [syncMarqueeBanner, setSyncMarqueeBanner] = useState(true);
   const [paymentNumbers, setPaymentNumbers] = useState(settings.paymentNumbers);
+  const [isPaymentNumbersDirty, setIsPaymentNumbersDirty] = useState(false);
+  const [isSavingPaymentNumbers, setIsSavingPaymentNumbers] = useState(false);
+  const [paymentSaveFeedback, setPaymentSaveFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
   const [whatsappInput, setWhatsappInput] = useState(settings.whatsappNumber || '+8801844868379');
+  const [isGeneralSettingsDirty, setIsGeneralSettingsDirty] = useState(false);
+  const [isSavingAllSettings, setIsSavingAllSettings] = useState(false);
   const [settingsSaved, setSettingsSaved] = useState(false);
 
   // External Mobile Push Alert setup (ntfy & Telegram)
@@ -371,15 +376,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   } | null>(null);
   const [isTestingAlert, setIsTestingAlert] = useState<'ntfy' | 'telegram' | null>(null);
 
-  // Keep individual settings form fields synced only when their specific section updates
+  // Keep individual settings form fields synced only when user does NOT have unsaved edits
   useEffect(() => {
-    setPaymentNumbers(settings.paymentNumbers);
-  }, [settings.paymentNumbers]);
+    if (!isPaymentNumbersDirty) {
+      setPaymentNumbers(settings.paymentNumbers);
+    }
+  }, [settings.paymentNumbers, isPaymentNumbersDirty]);
 
   useEffect(() => {
-    setNoticeInput(settings.noticeText);
-    setNoticeActive(settings.noticeEnabled);
-  }, [settings.noticeText, settings.noticeEnabled]);
+    if (!isGeneralSettingsDirty) {
+      setNoticeInput(settings.noticeText);
+      setNoticeActive(settings.noticeEnabled);
+    }
+  }, [settings.noticeText, settings.noticeEnabled, isGeneralSettingsDirty]);
 
   useEffect(() => {
     setPopupTitleInput(settings.popupNoticeTitle || 'গুরুত্বপূর্ণ নোটিশ ও আপডেট');
@@ -388,8 +397,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   }, [settings.popupNoticeTitle, settings.popupNoticeText, settings.popupNoticeEnabled, settings.noticeText]);
 
   useEffect(() => {
-    setWhatsappInput(settings.whatsappNumber || '+8801844868379');
-  }, [settings.whatsappNumber]);
+    if (!isGeneralSettingsDirty) {
+      setWhatsappInput(settings.whatsappNumber || '+8801844868379');
+    }
+  }, [settings.whatsappNumber, isGeneralSettingsDirty]);
 
   useEffect(() => {
     setNtfyEnabled(Boolean(settings.notifications.ntfyEnabled));
@@ -2247,27 +2258,80 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               <div className="flex items-center gap-2">
                 <Wallet className="w-4 h-4 text-amber-700" />
                 <div>
-                  <span className="font-bold text-slate-900 text-xs sm:text-sm block">
-                    পেমেন্ট একাউন্ট নাম্বার পরিবর্তন (অ্যাড মানি)
-                  </span>
-                  <span className="text-[11px] text-slate-600">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-slate-900 text-xs sm:text-sm">
+                      পেমেন্ট একাউন্ট নাম্বার পরিবর্তন (অ্যাড মানি)
+                    </span>
+                    {isPaymentNumbersDirty && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-200 text-amber-950">
+                        সেভ করা বাকি
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-[11px] text-slate-600 block">
                     কাস্টমাররা অ্যাড মানি পেইজে এই বিকাশ, নগদ, রকেট ও উপায় নাম্বার দেখতে পাবেন
                   </span>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  onUpdateSettings({ paymentNumbers });
-                  setSettingsSaved(true);
-                  setTimeout(() => setSettingsSaved(false), 2500);
+                disabled={isSavingPaymentNumbers}
+                onClick={async () => {
+                  const cleaned = {
+                    bKash: paymentNumbers.bKash.trim().slice(0, 60),
+                    Nagad: paymentNumbers.Nagad.trim().slice(0, 60),
+                    Rocket: paymentNumbers.Rocket.trim().slice(0, 60),
+                    Upay: paymentNumbers.Upay.trim().slice(0, 60),
+                  };
+                  setIsSavingPaymentNumbers(true);
+                  setPaymentSaveFeedback(null);
+                  const res = await onUpdateSettings({ paymentNumbers: cleaned });
+                  setIsSavingPaymentNumbers(false);
+                  if (res !== false) {
+                    setPaymentNumbers(cleaned);
+                    setIsPaymentNumbersDirty(false);
+                    setSettingsSaved(true);
+                    setPaymentSaveFeedback({
+                      ok: true,
+                      msg: 'নাম্বারগুলো ডাটাবেসে স্থায়ীভাবে সেভ হয়েছে! এখন সব গ্রাহক এগুলো দেখবে।',
+                    });
+                    setTimeout(() => setSettingsSaved(false), 3000);
+                  } else {
+                    setPaymentSaveFeedback({
+                      ok: false,
+                      msg: 'নাম্বার ডাটাবেসে সেভ হয়নি! ইন্টারনেট বা কোটা সমস্যা হতে পারে—আবার চেষ্টা করুন।',
+                    });
+                  }
                 }}
-                className="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-xl flex items-center gap-1.5 shadow-2xs self-start sm:self-auto"
+                className="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white font-bold rounded-xl flex items-center gap-1.5 shadow-2xs self-start sm:self-auto"
               >
                 <Save className="w-3.5 h-3.5" />
-                <span>{settingsSaved ? 'নাম্বার সেভ হয়েছে!' : 'নাম্বার সেভ করুন'}</span>
+                <span>
+                  {isSavingPaymentNumbers
+                    ? 'সেভ হচ্ছে...'
+                    : settingsSaved
+                    ? 'নাম্বার সেভ হয়েছে!'
+                    : 'নাম্বার সেভ করুন'}
+                </span>
               </button>
             </div>
+
+            {paymentSaveFeedback && (
+              <div
+                className={`p-2.5 rounded-xl text-[11px] font-bold flex items-center gap-2 border ${
+                  paymentSaveFeedback.ok
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : 'bg-rose-50 text-rose-800 border-rose-200'
+                }`}
+              >
+                {paymentSaveFeedback.ok ? (
+                  <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                )}
+                <span>{paymentSaveFeedback.msg}</span>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               <div>
@@ -2276,10 +2340,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 </label>
                 <input
                   type="text"
+                  maxLength={60}
                   value={paymentNumbers.bKash}
-                  onChange={(e) =>
-                    setPaymentNumbers((prev) => ({ ...prev, bKash: e.target.value }))
-                  }
+                  onChange={(e) => {
+                    setIsPaymentNumbersDirty(true);
+                    setPaymentSaveFeedback(null);
+                    setPaymentNumbers((prev) => ({ ...prev, bKash: e.target.value }));
+                  }}
                   placeholder="01XXXXXXXXX (Personal)"
                   className="w-full p-2.5 border border-amber-200 focus:border-[#e2136e] rounded-xl font-mono-nums font-bold text-slate-900 bg-white outline-none"
                 />
@@ -2291,10 +2358,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 </label>
                 <input
                   type="text"
+                  maxLength={60}
                   value={paymentNumbers.Nagad}
-                  onChange={(e) =>
-                    setPaymentNumbers((prev) => ({ ...prev, Nagad: e.target.value }))
-                  }
+                  onChange={(e) => {
+                    setIsPaymentNumbersDirty(true);
+                    setPaymentSaveFeedback(null);
+                    setPaymentNumbers((prev) => ({ ...prev, Nagad: e.target.value }));
+                  }}
                   placeholder="01XXXXXXXXX (Personal)"
                   className="w-full p-2.5 border border-amber-200 focus:border-[#f7941d] rounded-xl font-mono-nums font-bold text-slate-900 bg-white outline-none"
                 />
@@ -2306,10 +2376,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 </label>
                 <input
                   type="text"
+                  maxLength={60}
                   value={paymentNumbers.Rocket}
-                  onChange={(e) =>
-                    setPaymentNumbers((prev) => ({ ...prev, Rocket: e.target.value }))
-                  }
+                  onChange={(e) => {
+                    setIsPaymentNumbersDirty(true);
+                    setPaymentSaveFeedback(null);
+                    setPaymentNumbers((prev) => ({ ...prev, Rocket: e.target.value }));
+                  }}
                   placeholder="01XXXXXXXXX (Personal)"
                   className="w-full p-2.5 border border-amber-200 focus:border-[#8c3494] rounded-xl font-mono-nums font-bold text-slate-900 bg-white outline-none"
                 />
@@ -2321,10 +2394,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 </label>
                 <input
                   type="text"
+                  maxLength={60}
                   value={paymentNumbers.Upay}
-                  onChange={(e) =>
-                    setPaymentNumbers((prev) => ({ ...prev, Upay: e.target.value }))
-                  }
+                  onChange={(e) => {
+                    setIsPaymentNumbersDirty(true);
+                    setPaymentSaveFeedback(null);
+                    setPaymentNumbers((prev) => ({ ...prev, Upay: e.target.value }));
+                  }}
                   placeholder="01XXXXXXXXX (Personal)"
                   className="w-full p-2.5 border border-amber-200 focus:border-[#0083ca] rounded-xl font-mono-nums font-bold text-slate-900 bg-white outline-none"
                 />
@@ -2506,8 +2582,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             <div className="flex items-center gap-2">
               <input
                 type="text"
+                maxLength={40}
                 value={whatsappInput}
-                onChange={(e) => setWhatsappInput(e.target.value)}
+                onChange={(e) => {
+                  setIsGeneralSettingsDirty(true);
+                  setWhatsappInput(e.target.value);
+                }}
                 placeholder="+8801844868379"
                 className="w-full max-w-sm p-2.5 border rounded-xl font-mono-nums font-bold text-slate-900 bg-white"
               />
@@ -2527,24 +2607,46 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             <textarea
               rows={2}
               value={noticeInput}
-              onChange={(e) => setNoticeInput(e.target.value)}
+              onChange={(e) => {
+                setIsGeneralSettingsDirty(true);
+                setNoticeInput(e.target.value);
+              }}
               className="w-full p-2.5 border rounded-xl bg-white"
             />
           </div>
 
           <button
-            onClick={() => {
-              onUpdateSettings({
+            type="button"
+            disabled={isSavingAllSettings}
+            onClick={async () => {
+              const cleanedNumbers = {
+                bKash: paymentNumbers.bKash.trim().slice(0, 60),
+                Nagad: paymentNumbers.Nagad.trim().slice(0, 60),
+                Rocket: paymentNumbers.Rocket.trim().slice(0, 60),
+                Upay: paymentNumbers.Upay.trim().slice(0, 60),
+              };
+              setIsSavingAllSettings(true);
+              const res = await onUpdateSettings({
                 noticeText: noticeInput,
                 noticeEnabled: noticeActive,
-                whatsappNumber: whatsappInput,
-                paymentNumbers,
+                whatsappNumber: whatsappInput.trim().slice(0, 40),
+                paymentNumbers: cleanedNumbers,
               });
+              setIsSavingAllSettings(false);
+              if (res !== false) {
+                setPaymentNumbers(cleanedNumbers);
+                setIsPaymentNumbersDirty(false);
+                setIsGeneralSettingsDirty(false);
+                setPaymentSaveFeedback({
+                  ok: true,
+                  msg: 'পেমেন্ট নাম্বার ও সব সেটিংস ডাটাবেসে সফলভাবে সংরক্ষণ হয়েছে!',
+                });
+              }
             }}
-            className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl transition-colors shadow-xs flex items-center gap-2"
+            className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white font-bold rounded-xl transition-colors shadow-xs flex items-center gap-2"
           >
             <Save className="w-4 h-4" />
-            <span>সব সেটিংস সংরক্ষণ করুন</span>
+            <span>{isSavingAllSettings ? 'সংরক্ষণ হচ্ছে...' : 'সব সেটিংস সংরক্ষণ করুন'}</span>
           </button>
 
           {/* Admin Account Security & Password Change */}

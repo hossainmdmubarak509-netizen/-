@@ -388,6 +388,31 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [isAdminSession, users, addMoneyRequests, isUserExpiredUnfunded]);
 
+  const buildMergedSettings = useCallback((data: Partial<AppSettings>): AppSettings => {
+    return {
+      noticeText: data.noticeText ?? INITIAL_SETTINGS.noticeText,
+      noticeEnabled: data.noticeEnabled ?? INITIAL_SETTINGS.noticeEnabled,
+      popupNoticeId: data.popupNoticeId ?? INITIAL_SETTINGS.popupNoticeId,
+      popupNoticeTitle: data.popupNoticeTitle ?? INITIAL_SETTINGS.popupNoticeTitle,
+      popupNoticeText: data.popupNoticeText ?? INITIAL_SETTINGS.popupNoticeText,
+      popupNoticeEnabled: data.popupNoticeEnabled ?? INITIAL_SETTINGS.popupNoticeEnabled,
+      popupNoticeSentAt: data.popupNoticeSentAt ?? INITIAL_SETTINGS.popupNoticeSentAt,
+      whatsappNumber: data.whatsappNumber ?? INITIAL_SETTINGS.whatsappNumber,
+      paymentNumbers: {
+        ...INITIAL_SETTINGS.paymentNumbers,
+        ...(data.paymentNumbers || {}),
+      },
+      nidFees: {
+        ...INITIAL_SETTINGS.nidFees,
+        ...(data.nidFees || {}),
+      },
+      notifications: {
+        ...INITIAL_SETTINGS.notifications,
+        ...(data.notifications || {}),
+      },
+    };
+  }, []);
+
   // Boot lightweight connection check, SW registration, and global settings listener
   useEffect(() => {
     void testConnection();
@@ -398,29 +423,8 @@ export default function App() {
       (snap) => {
         setFirestoreQuotaExceeded(false);
         if (snap.exists()) {
-          const data = snap.data() as Partial<AppSettings>;
-          setSettings({
-            noticeText: data.noticeText ?? INITIAL_SETTINGS.noticeText,
-            noticeEnabled: data.noticeEnabled ?? INITIAL_SETTINGS.noticeEnabled,
-            popupNoticeId: data.popupNoticeId ?? INITIAL_SETTINGS.popupNoticeId,
-            popupNoticeTitle: data.popupNoticeTitle ?? INITIAL_SETTINGS.popupNoticeTitle,
-            popupNoticeText: data.popupNoticeText ?? INITIAL_SETTINGS.popupNoticeText,
-            popupNoticeEnabled: data.popupNoticeEnabled ?? INITIAL_SETTINGS.popupNoticeEnabled,
-            popupNoticeSentAt: data.popupNoticeSentAt ?? INITIAL_SETTINGS.popupNoticeSentAt,
-            whatsappNumber: data.whatsappNumber ?? INITIAL_SETTINGS.whatsappNumber,
-            paymentNumbers: {
-              ...INITIAL_SETTINGS.paymentNumbers,
-              ...(data.paymentNumbers || {}),
-            },
-            nidFees: {
-              ...INITIAL_SETTINGS.nidFees,
-              ...(data.nidFees || {}),
-            },
-            notifications: {
-              ...INITIAL_SETTINGS.notifications,
-              ...(data.notifications || {}),
-            },
-          });
+          const next = buildMergedSettings(snap.data() as Partial<AppSettings>);
+          setSettings((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
         }
       },
       (error) => handleSnapshotError(error, OperationType.GET, 'settings/app')
@@ -429,7 +433,7 @@ export default function App() {
     return () => {
       unsubSettings();
     };
-  }, [handleSnapshotError]);
+  }, [handleSnapshotError, buildMergedSettings]);
 
   // Role-scoped Firestore listeners (avoids burning daily reads on unauthenticated visits or cross-customer data)
   useEffect(() => {
@@ -1735,36 +1739,92 @@ export default function App() {
     }
   };
 
-  // Admin Actions: Update Settings
-  const handleUpdateSettings = async (newSettings: Partial<AppSettings>) => {
+  // Admin Actions: Update Settings (partial updateDoc so unrelated fields like paymentNumbers are never overwritten by stale defaults)
+  const handleUpdateSettings = async (newSettings: Partial<AppSettings>): Promise<boolean> => {
+    const base = settingsRef.current;
+    const cleanPaymentNumbers = newSettings.paymentNumbers
+      ? {
+          bKash: String(newSettings.paymentNumbers.bKash ?? base.paymentNumbers.bKash ?? '').trim().slice(0, 60),
+          Nagad: String(newSettings.paymentNumbers.Nagad ?? base.paymentNumbers.Nagad ?? '').trim().slice(0, 60),
+          Rocket: String(newSettings.paymentNumbers.Rocket ?? base.paymentNumbers.Rocket ?? '').trim().slice(0, 60),
+          Upay: String(newSettings.paymentNumbers.Upay ?? base.paymentNumbers.Upay ?? '').trim().slice(0, 60),
+        }
+      : undefined;
+
     const merged: AppSettings = sanitizeForFirestore({
-      noticeText: newSettings.noticeText ?? settings.noticeText,
-      noticeEnabled: newSettings.noticeEnabled ?? settings.noticeEnabled,
-      popupNoticeId: newSettings.popupNoticeId ?? settings.popupNoticeId,
-      popupNoticeTitle: newSettings.popupNoticeTitle ?? settings.popupNoticeTitle,
-      popupNoticeText: newSettings.popupNoticeText ?? settings.popupNoticeText,
-      popupNoticeEnabled: newSettings.popupNoticeEnabled ?? settings.popupNoticeEnabled,
-      popupNoticeSentAt: newSettings.popupNoticeSentAt ?? settings.popupNoticeSentAt,
-      whatsappNumber: newSettings.whatsappNumber ?? settings.whatsappNumber,
-      paymentNumbers: {
-        ...settings.paymentNumbers,
-        ...(newSettings.paymentNumbers || {}),
-      },
+      noticeText:
+        newSettings.noticeText !== undefined
+          ? String(newSettings.noticeText).slice(0, 2000)
+          : base.noticeText,
+      noticeEnabled: newSettings.noticeEnabled ?? base.noticeEnabled,
+      popupNoticeId: newSettings.popupNoticeId ?? base.popupNoticeId,
+      popupNoticeTitle:
+        newSettings.popupNoticeTitle !== undefined
+          ? String(newSettings.popupNoticeTitle).slice(0, 200)
+          : base.popupNoticeTitle,
+      popupNoticeText:
+        newSettings.popupNoticeText !== undefined
+          ? String(newSettings.popupNoticeText).slice(0, 4000)
+          : base.popupNoticeText,
+      popupNoticeEnabled: newSettings.popupNoticeEnabled ?? base.popupNoticeEnabled,
+      popupNoticeSentAt: newSettings.popupNoticeSentAt ?? base.popupNoticeSentAt,
+      whatsappNumber:
+        newSettings.whatsappNumber !== undefined
+          ? String(newSettings.whatsappNumber).trim().slice(0, 40)
+          : base.whatsappNumber,
+      paymentNumbers: cleanPaymentNumbers ?? base.paymentNumbers,
       nidFees: {
-        ...settings.nidFees,
+        ...base.nidFees,
         ...(newSettings.nidFees || {}),
       },
       notifications: {
-        ...settings.notifications,
+        ...base.notifications,
         ...(newSettings.notifications || {}),
       },
     });
-    setSettings(merged);
+
+    const partialPayload: Record<string, unknown> = {};
+    if (newSettings.noticeText !== undefined) partialPayload.noticeText = merged.noticeText;
+    if (newSettings.noticeEnabled !== undefined) partialPayload.noticeEnabled = merged.noticeEnabled;
+    if (newSettings.popupNoticeId !== undefined) partialPayload.popupNoticeId = merged.popupNoticeId;
+    if (newSettings.popupNoticeTitle !== undefined) partialPayload.popupNoticeTitle = merged.popupNoticeTitle;
+    if (newSettings.popupNoticeText !== undefined) partialPayload.popupNoticeText = merged.popupNoticeText;
+    if (newSettings.popupNoticeEnabled !== undefined) partialPayload.popupNoticeEnabled = merged.popupNoticeEnabled;
+    if (newSettings.popupNoticeSentAt !== undefined) partialPayload.popupNoticeSentAt = merged.popupNoticeSentAt;
+    if (newSettings.whatsappNumber !== undefined) partialPayload.whatsappNumber = merged.whatsappNumber;
+    if (cleanPaymentNumbers !== undefined) partialPayload.paymentNumbers = cleanPaymentNumbers;
+    if (newSettings.nidFees !== undefined) partialPayload.nidFees = merged.nidFees;
+    if (newSettings.notifications !== undefined) partialPayload.notifications = merged.notifications;
+
     try {
-      await setDoc(doc(db, 'settings', 'app'), merged);
+      const settingsDocRef = doc(db, 'settings', 'app');
+      try {
+        await updateDoc(settingsDocRef, sanitizeForFirestore(partialPayload));
+      } catch (err: unknown) {
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err
+            ? String((err as { code?: unknown }).code)
+            : '';
+        if (code === 'not-found') {
+          await setDoc(settingsDocRef, merged);
+        } else {
+          throw err;
+        }
+      }
+      settingsRef.current = merged;
+      setSettings(merged);
+      setFirestoreQuotaExceeded(false);
       showToast('সিস্টেম সেটিংস সফলভাবে সংরক্ষিত হয়েছে!');
+      return true;
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, 'settings/app');
+      if (isQuotaError(error)) {
+        setFirestoreQuotaExceeded(true);
+        showToast('ডাটাবেসের আজকের ফ্রি কোটা শেষ! তাই সেটিংস সেভ করা যায়নি।', 'error');
+      } else {
+        showToast('সেটিংস সেভ করতে সমস্যা হয়েছে! ইন্টারনেট চেক করে আবার চেষ্টা করুন।', 'error');
+        console.error('Failed to update settings/app:', error);
+      }
+      return false;
     }
   };
 
@@ -1809,9 +1869,10 @@ export default function App() {
   };
 
   const handleUpdateNotificationSettings = (newNotifSettings: Partial<NotificationSettings>) => {
+    const baseNotifs = settingsRef.current.notifications;
     void handleUpdateSettings({
       notifications: {
-        ...settings.notifications,
+        ...baseNotifs,
         ...newNotifSettings,
       },
     });
@@ -1883,29 +1944,8 @@ export default function App() {
     }
 
     if (settingsRes && settingsRes.exists()) {
-      const data = settingsRes.data() as Partial<AppSettings>;
-      setSettings({
-        noticeText: data.noticeText ?? INITIAL_SETTINGS.noticeText,
-        noticeEnabled: data.noticeEnabled ?? INITIAL_SETTINGS.noticeEnabled,
-        popupNoticeId: data.popupNoticeId ?? INITIAL_SETTINGS.popupNoticeId,
-        popupNoticeTitle: data.popupNoticeTitle ?? INITIAL_SETTINGS.popupNoticeTitle,
-        popupNoticeText: data.popupNoticeText ?? INITIAL_SETTINGS.popupNoticeText,
-        popupNoticeEnabled: data.popupNoticeEnabled ?? INITIAL_SETTINGS.popupNoticeEnabled,
-        popupNoticeSentAt: data.popupNoticeSentAt ?? INITIAL_SETTINGS.popupNoticeSentAt,
-        whatsappNumber: data.whatsappNumber ?? INITIAL_SETTINGS.whatsappNumber,
-        paymentNumbers: {
-          ...INITIAL_SETTINGS.paymentNumbers,
-          ...(data.paymentNumbers || {}),
-        },
-        nidFees: {
-          ...INITIAL_SETTINGS.nidFees,
-          ...(data.nidFees || {}),
-        },
-        notifications: {
-          ...INITIAL_SETTINGS.notifications,
-          ...(data.notifications || {}),
-        },
-      });
+      const next = buildMergedSettings(settingsRes.data() as Partial<AppSettings>);
+      setSettings((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
     }
 
     if (usersList && usersList.length > 0) setUsers(usersList);
