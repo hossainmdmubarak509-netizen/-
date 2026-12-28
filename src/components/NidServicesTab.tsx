@@ -140,7 +140,19 @@ export const NidServicesTab: React.FC<NidServicesTabProps> = ({
   };
 
   const handleRemoveCustomerFile = (fileId: string) => {
+    const target = customerFiles.find((f) => f.id === fileId);
     setCustomerFiles((prev) => prev.filter((f) => f.id !== fileId));
+    if (target) {
+      setFieldValues((prev) => {
+        const next = { ...prev };
+        for (const [k, v] of Object.entries(next)) {
+          if (v === target.fileName) {
+            delete next[k];
+          }
+        }
+        return next;
+      });
+    }
   };
 
   const handleOpenServiceOrderPage = (id: string) => {
@@ -365,23 +377,45 @@ export const NidServicesTab: React.FC<NidServicesTabProps> = ({
                         : ''
                     }
                   >
-                    <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700 mb-1.5">
+                    <label className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-slate-700 mb-1.5">
                       <span className="text-indigo-500 font-mono-nums">{idx + 1}.</span>
                       <span>{field.label}</span>
-                      {field.required && <span className="text-rose-500">*</span>}
+                      {field.required ? (
+                        <span className="text-rose-500" title="এই তথ্যটি আবশ্যক">*</span>
+                      ) : (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          ঐচ্ছিক (না দিলেও চলবে)
+                        </span>
+                      )}
                     </label>
                     {field.type === 'file' ? (
-                      <label className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3.5 rounded-2xl border-2 border-dashed border-indigo-300 bg-indigo-50/40 hover:bg-indigo-50 cursor-pointer transition-all">
+                      <label
+                        className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3.5 rounded-2xl border-2 border-dashed cursor-pointer transition-all ${
+                          field.required
+                            ? 'border-indigo-300 bg-indigo-50/40 hover:bg-indigo-50'
+                            : 'border-emerald-300 bg-emerald-50/30 hover:bg-emerald-50/60'
+                        }`}
+                      >
                         <div className="flex items-center gap-2.5 text-xs">
-                          <FileUp className="w-5 h-5 text-indigo-600 shrink-0" />
+                          <FileUp
+                            className={`w-5 h-5 shrink-0 ${
+                              field.required ? 'text-indigo-600' : 'text-emerald-600'
+                            }`}
+                          />
                           <span className="font-semibold text-slate-700">
                             {fieldValues[field.id]
                               ? `সিলেক্টেড: ${fieldValues[field.id]}`
-                              : field.placeholder || 'PDF, ছবি বা যেকোনো ফাইল সিলেক্ট করুন'}
+                              : field.required
+                              ? field.placeholder || 'PDF, ছবি বা যেকোনো ফাইল সিলেক্ট করুন'
+                              : field.placeholder || 'ঐচ্ছিক — ফাইল না দিলেও অর্ডার করতে পারবেন'}
                           </span>
                         </div>
-                        <span className="px-3 py-1.5 rounded-xl bg-indigo-600 text-white text-[11px] font-bold self-start sm:self-auto shrink-0">
-                          ফাইল বাছুন
+                        <span
+                          className={`px-3 py-1.5 rounded-xl text-white text-[11px] font-bold self-start sm:self-auto shrink-0 ${
+                            field.required ? 'bg-indigo-600' : 'bg-emerald-600'
+                          }`}
+                        >
+                          {field.required ? 'ফাইল বাছুন' : 'ফাইল বাছুন (ঐচ্ছিক)'}
                         </span>
                         <input
                           type="file"
@@ -398,7 +432,13 @@ export const NidServicesTab: React.FC<NidServicesTabProps> = ({
                         required={field.required}
                         value={fieldValues[field.id] || ''}
                         onChange={(e) => handleFieldChange(field.id, e.target.value)}
-                        placeholder={field.placeholder}
+                        placeholder={
+                          field.required
+                            ? field.placeholder
+                            : field.placeholder
+                            ? `${field.placeholder} (ঐচ্ছিক)`
+                            : 'ঐচ্ছিক — না দিলেও চলবে'
+                        }
                         className="w-full px-4 py-3 rounded-2xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-indigo-600 focus:ring-4 focus:ring-indigo-100 outline-none text-sm font-semibold text-slate-900 placeholder:font-normal placeholder:text-slate-400 transition-all"
                       />
                     )}
@@ -623,8 +663,14 @@ export const NidServicesTab: React.FC<NidServicesTabProps> = ({
                 </div>
 
                 <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-                  <span className="text-slate-400 font-medium">
-                    {service.fields.length} টি তথ্য প্রয়োজন
+                  <span className="text-slate-500 font-medium">
+                    {(() => {
+                      const optCount = service.fields.filter((f) => !f.required).length;
+                      const reqCount = service.fields.length - optCount;
+                      return optCount > 0
+                        ? `${reqCount}টি আবশ্যক · ${optCount}টি ঐচ্ছিক`
+                        : `${service.fields.length} টি তথ্য প্রয়োজন`;
+                    })()}
                   </span>
                   <span className="inline-flex items-center gap-1 font-bold text-indigo-600 group-hover:translate-x-0.5 transition-transform">
                     <span>অর্ডার করুন</span>

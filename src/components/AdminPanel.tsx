@@ -742,6 +742,23 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     }));
   };
 
+  const handleAddOptionalFileField = () => {
+    const newFieldId = `doc_${Date.now()}`;
+    setServiceForm((prev) => ({
+      ...prev,
+      fields: [
+        ...prev.fields,
+        {
+          id: newFieldId,
+          label: 'সংযুক্ত ডকুমেন্ট / ছবি',
+          placeholder: 'ফাইল না দিলেও অর্ডার করতে পারবেন',
+          required: false,
+          type: 'file',
+        },
+      ],
+    }));
+  };
+
   const handleRemoveField = (index: number) => {
     setServiceForm((prev) => ({
       ...prev,
@@ -1478,17 +1495,33 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     {service.description}
                   </p>
 
-                  <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200/80 mb-3 text-[11px] space-y-1">
-                    <span className="font-semibold text-slate-700 block">
-                      প্রয়োজনীয় ফিল্ডসমূহ ({service.fields.length} টি):
-                    </span>
+                  <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200/80 mb-3 text-[11px] space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-700">
+                        ফর্ম ফিল্ডসমূহ ({service.fields.length} টি):
+                      </span>
+                      {service.fields.some((f) => !f.required) && (
+                        <span className="text-[10px] font-bold text-emerald-700">
+                          {service.fields.filter((f) => !f.required).length}টি ঐচ্ছিক
+                        </span>
+                      )}
+                    </div>
                     <div className="flex flex-wrap gap-1">
                       {service.fields.map((f) => (
                         <span
                           key={f.id}
-                          className="px-1.5 py-0.5 rounded bg-white text-slate-700 border border-slate-200 text-[10px]"
+                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] ${
+                            f.required
+                              ? 'bg-white text-slate-700 border-slate-200'
+                              : 'bg-emerald-50 text-emerald-800 border-emerald-200 font-semibold'
+                          }`}
                         >
-                          {f.label}
+                          <span>{f.label}</span>
+                          {f.required ? (
+                            <span className="text-rose-500 font-bold">*</span>
+                          ) : (
+                            <span className="text-[9px] text-emerald-700">(ঐচ্ছিক)</span>
+                          )}
                         </span>
                       ))}
                     </div>
@@ -3900,63 +3933,102 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 </div>
               </div>
 
-              {/* Dynamic Required Fields Builder */}
+              {/* Dynamic Fields Builder (Required / Optional Toggle) */}
               <div className="pt-3 border-t border-slate-100">
-                <div className="flex items-center justify-between mb-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2.5">
                   <div>
                     <span className="font-bold text-slate-900 block">
-                      অর্ডারের জন্য কি কি তথ্য লাগবে? (Required Fields)
+                      অর্ডারের জন্য কি কি তথ্য / ডকুমেন্ট লাগবে?
                     </span>
-                    <span className="text-[10px] text-slate-400">
-                      কাস্টমার অর্ডার করার সময় এই ফর্ম পূরণ করতে হবে
+                    <span className="text-[10px] text-slate-500">
+                      যে তথ্য বা ডকুমেন্ট না দিলেও চলবে সেটির পাশে <b>&quot;ঐচ্ছিক&quot;</b> সিলেক্ট করে দিন
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleAddField}
-                    className="px-2.5 py-1 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 font-bold text-[11px] rounded-lg transition-colors flex items-center gap-1"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>+ ফিল্ড যোগ করুন</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleAddOptionalFileField}
+                      className="px-2.5 py-1 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 font-bold text-[11px] rounded-lg transition-colors flex items-center gap-1"
+                    >
+                      <Paperclip className="w-3 h-3" />
+                      <span>+ ঐচ্ছিক ডকুমেন্ট</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleAddField}
+                      className="px-2.5 py-1 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 font-bold text-[11px] rounded-lg transition-colors flex items-center gap-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>+ ফিল্ড যোগ করুন</span>
+                    </button>
+                  </div>
                 </div>
 
-                <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
                   {serviceForm.fields.map((field, idx) => (
                     <div
                       key={field.id}
-                      className="flex items-center gap-2 p-2 bg-slate-50 rounded-lg border border-slate-200"
+                      className={`p-2.5 rounded-xl border space-y-2 transition-colors ${
+                        field.required
+                          ? 'bg-slate-50 border-slate-200'
+                          : 'bg-emerald-50/50 border-emerald-200'
+                      }`}
                     >
-                      <span className="font-bold text-slate-400 text-xs w-4">{idx + 1}.</span>
-                      <input
-                        type="text"
-                        required
-                        value={field.label}
-                        onChange={(e) => handleFieldPropChange(idx, 'label', e.target.value)}
-                        placeholder="ফিল্ডের নাম (উদাঃ NID নাম্বার)"
-                        className="flex-1 p-1.5 rounded border border-slate-200 text-xs font-medium"
-                      />
-                      <select
-                        value={field.type}
-                        onChange={(e) => handleFieldPropChange(idx, 'type', e.target.value)}
-                        className="p-1.5 rounded border border-slate-200 text-xs"
-                      >
-                        <option value="text">টেক্সট</option>
-                        <option value="number">নাম্বার</option>
-                        <option value="date">তারিখ (Date)</option>
-                        <option value="tel">মোবাইল (Tel)</option>
-                        <option value="file">ফাইল আপলোড (PDF/ছবি/ফাইল)</option>
-                      </select>
-                      {serviceForm.fields.length > 1 && (
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-slate-400 text-xs w-4 shrink-0">{idx + 1}.</span>
+                        <input
+                          type="text"
+                          required
+                          value={field.label}
+                          onChange={(e) => handleFieldPropChange(idx, 'label', e.target.value)}
+                          placeholder="ফিল্ড বা ডকুমেন্টের নাম (উদাঃ জন্ম নিবন্ধন কপি)"
+                          className="flex-1 min-w-0 p-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium outline-none focus:border-indigo-500"
+                        />
+                        {serviceForm.fields.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveField(idx)}
+                            className="p-1 text-slate-400 hover:text-rose-600 shrink-0"
+                            title="ফিল্ড মুছুন"
+                          >
+                            ✕
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pl-6">
+                        <select
+                          value={field.type}
+                          onChange={(e) => handleFieldPropChange(idx, 'type', e.target.value)}
+                          className="p-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium outline-none focus:border-indigo-500"
+                        >
+                          <option value="text">টেক্সট</option>
+                          <option value="number">নাম্বার</option>
+                          <option value="date">তারিখ (Date)</option>
+                          <option value="tel">মোবাইল (Tel)</option>
+                          <option value="file">ফাইল / ডকুমেন্ট (PDF/ছবি)</option>
+                        </select>
+
                         <button
                           type="button"
-                          onClick={() => handleRemoveField(idx)}
-                          className="p-1 text-slate-400 hover:text-rose-600"
-                          title="ফিল্ড মুছুন"
+                          role="switch"
+                          aria-checked={!field.required}
+                          onClick={() => handleFieldPropChange(idx, 'required', !field.required)}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all ${
+                            field.required
+                              ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'
+                              : 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600 shadow-2xs'
+                          }`}
+                          title="ক্লিক করে আবশ্যক বা ঐচ্ছিক পরিবর্তন করুন"
                         >
-                          ✕
+                          <span
+                            className={`w-2 h-2 rounded-full ${
+                              field.required ? 'bg-rose-500' : 'bg-white'
+                            }`}
+                          />
+                          <span>{field.required ? 'আবশ্যক (দিতেই হবে)' : 'ঐচ্ছিক (না দিলেও চলবে)'}</span>
                         </button>
-                      )}
+                      </div>
                     </div>
                   ))}
                 </div>
