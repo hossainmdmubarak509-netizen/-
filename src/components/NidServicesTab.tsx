@@ -22,6 +22,8 @@ import {
   FileUp,
   Paperclip,
   Trash2,
+  Eye,
+  Edit3,
 } from 'lucide-react';
 import {
   DigitalServiceItem,
@@ -76,6 +78,7 @@ export const NidServicesTab: React.FC<NidServicesTabProps> = ({
   const [customerFiles, setCustomerFiles] = useState<UploadedFileAttachment[]>([]);
   const [isReadingFiles, setIsReadingFiles] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isReviewing, setIsReviewing] = useState(false);
   const [orderSubmitted, setOrderSubmitted] = useState(false);
 
   // Sync when triggered from SideMenuDrawer or tab reset
@@ -84,6 +87,7 @@ export const NidServicesTab: React.FC<NidServicesTabProps> = ({
     setFieldValues({});
     setCustomerFiles([]);
     setError(null);
+    setIsReviewing(false);
     setOrderSubmitted(false);
     if (externalServiceId) {
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -161,6 +165,7 @@ export const NidServicesTab: React.FC<NidServicesTabProps> = ({
     setFieldValues({});
     setCustomerFiles([]);
     setError(null);
+    setIsReviewing(false);
     setOrderSubmitted(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -171,16 +176,17 @@ export const NidServicesTab: React.FC<NidServicesTabProps> = ({
     setFieldValues({});
     setCustomerFiles([]);
     setError(null);
+    setIsReviewing(false);
     setOrderSubmitted(false);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleProceedToReview = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
     if (!currentService) return;
 
-    // Validate required fields
+    // Validate required fields before showing review screen
     for (const field of currentService.fields) {
       if (field.required && !fieldValues[field.id]?.trim()) {
         setError(
@@ -194,6 +200,21 @@ export const NidServicesTab: React.FC<NidServicesTabProps> = ({
 
     if (!hasEnoughBalance) {
       setError('অর্ডার করার জন্য ওয়ালেটে পর্যাপ্ত ব্যালেন্স নেই! আগে অ্যাড মানি করুন।');
+      return;
+    }
+
+    setIsReviewing(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleConfirmOrder = () => {
+    setError(null);
+
+    if (!currentService) return;
+
+    if (!hasEnoughBalance) {
+      setError('অর্ডার করার জন্য ওয়ালেটে পর্যাপ্ত ব্যালেন্স নেই! আগে অ্যাড মানি করুন।');
+      setIsReviewing(false);
       return;
     }
 
@@ -219,7 +240,9 @@ export const NidServicesTab: React.FC<NidServicesTabProps> = ({
 
     setFieldValues({});
     setCustomerFiles([]);
+    setIsReviewing(false);
     setOrderSubmitted(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const renderIcon = (iconName: string, sizeClass = 'w-5 h-5') => {
@@ -343,8 +366,150 @@ export const NidServicesTab: React.FC<NidServicesTabProps> = ({
                 </button>
               </div>
             </div>
+          ) : isReviewing ? (
+            <div className="p-5 sm:p-8 space-y-5">
+              {/* Review Step Header */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-slate-800">
+                  <span className="w-6 h-6 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center text-xs font-extrabold">
+                    ২
+                  </span>
+                  <span>অর্ডার চূড়ান্ত করার আগে সব তথ্য রিভিউ করুন</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsReviewing(false)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold transition-colors"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>ভুল থাকলে এডিট করুন</span>
+                </button>
+              </div>
+
+              {/* Warning Callout */}
+              <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 flex items-start gap-2.5 text-xs text-amber-900 leading-relaxed">
+                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <p>
+                  নিচের প্রতিটি তথ্য (বাংলা ও ইংরেজি বানান, জন্ম তারিখ, ঠিকানা) ভালোভাবে মিলিয়ে নিন। কোনো ভুল থাকলে <b>“ভুল থাকলে এডিট করুন”</b> বাটনে চাপ দিয়ে সংশোধন করে তারপর কনফার্ম করুন।
+                </p>
+              </div>
+
+              {/* Ordered Review Summary List */}
+              <div className="rounded-2xl border border-slate-200 overflow-hidden divide-y divide-slate-100 bg-white">
+                {currentService.fields.map((field, idx) => {
+                  const val = fieldValues[field.id]?.trim();
+                  const isFile = field.type === 'file';
+                  return (
+                    <div
+                      key={field.id}
+                      className="flex flex-col sm:flex-row sm:items-start justify-between gap-1 sm:gap-4 px-4 py-3 text-xs sm:text-sm hover:bg-slate-50/70"
+                    >
+                      <div className="flex items-start gap-2 text-slate-600 min-w-0 sm:w-[44%]">
+                        <span className="inline-flex items-center justify-center font-mono-nums font-bold text-indigo-700 bg-indigo-50 border border-indigo-100 rounded px-1.5 py-0.5 text-[11px] shrink-0">
+                          {idx + 1}
+                        </span>
+                        <span className="font-semibold leading-snug break-words">
+                          {field.label}
+                          {!field.required && (
+                            <span className="ml-1.5 text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-1.5 py-0.5">
+                              ঐচ্ছিক
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                      <div className="pl-7 sm:pl-0 sm:w-[56%] sm:text-right break-words">
+                        {val ? (
+                          <span className="font-bold text-slate-900 inline-flex items-center gap-1.5">
+                            {isFile && <Paperclip className="w-3.5 h-3.5 text-indigo-600 shrink-0" />}
+                            <span>{val}</span>
+                          </span>
+                        ) : (
+                          <span className="text-[11px] font-medium text-slate-400 italic">
+                            দেওয়া হয়নি (ঐচ্ছিক)
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Customer Uploaded Attachments Preview */}
+              {customerFiles.length > 0 && (
+                <div className="rounded-2xl bg-indigo-50/60 border border-indigo-100 p-4 space-y-2">
+                  <p className="text-xs font-bold text-indigo-900 flex items-center gap-1.5">
+                    <Paperclip className="w-3.5 h-3.5" />
+                    <span>সংযুক্ত ফাইলসমূহ ({customerFiles.length} টি)</span>
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {customerFiles.map((file) => (
+                      <span
+                        key={file.id}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-indigo-200 text-xs font-semibold text-slate-800"
+                      >
+                        <Paperclip className="w-3 h-3 text-indigo-500 shrink-0" />
+                        <span className="max-w-[200px] truncate">{file.fileName}</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Wallet Summary Card */}
+              <div className="rounded-2xl bg-gradient-to-br from-slate-50 to-indigo-50/40 border border-slate-200/90 p-4 sm:p-5 space-y-2.5 text-xs sm:text-sm">
+                <div className="flex items-center justify-between text-slate-600">
+                  <span>বর্তমান ওয়ালেট ব্যালেন্স:</span>
+                  <span className="font-mono-nums font-bold text-slate-900">
+                    {formatTaka(currentUser.balance)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-slate-600">
+                  <span>সার্ভিস প্রসেসিং ফি:</span>
+                  <span className="font-mono-nums font-bold text-indigo-700">
+                    - {formatTaka(currentFee)}
+                  </span>
+                </div>
+                <div className="pt-2.5 border-t border-slate-200 flex items-center justify-between">
+                  <span className="font-bold text-slate-800">অর্ডার পরবর্তী ব্যালেন্স:</span>
+                  <span className="font-mono-nums font-extrabold text-emerald-700 text-sm sm:text-base">
+                    {formatTaka(remainingBalance)}
+                  </span>
+                </div>
+              </div>
+
+              {error && (
+                <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold rounded-xl flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{error}</span>
+                </div>
+              )}
+
+              {/* Review Action Buttons */}
+              <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsReviewing(false);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="sm:w-auto px-5 py-3.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors border border-slate-200"
+                >
+                  <Edit3 className="w-4 h-4" />
+                  <span>তথ্য এডিট করুন</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmOrder}
+                  disabled={!hasEnoughBalance}
+                  className="flex-1 py-3.5 px-6 rounded-2xl font-extrabold text-sm sm:text-base flex items-center justify-center gap-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 disabled:bg-slate-200 disabled:text-slate-400 text-white shadow-lg shadow-emerald-600/25 transition-all active:scale-[0.99]"
+                >
+                  <ShieldCheck className="w-5 h-5 text-amber-200" />
+                  <span>সব সঠিক — অর্ডার নিশ্চিত করুন ({formatTaka(currentFee)})</span>
+                </button>
+              </div>
+            </div>
           ) : (
-            <form onSubmit={handleSubmit} className="p-6 sm:p-8 space-y-6">
+            <form onSubmit={handleProceedToReview} className="p-6 sm:p-8 space-y-6">
               
               {/* Form Instruction Strip */}
               <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
@@ -566,7 +731,7 @@ export const NidServicesTab: React.FC<NidServicesTabProps> = ({
                 </div>
               )}
 
-              {/* Attractive Submit CTA */}
+              {/* Review CTA */}
               <button
                 type="submit"
                 disabled={!hasEnoughBalance}
@@ -576,14 +741,14 @@ export const NidServicesTab: React.FC<NidServicesTabProps> = ({
                     : 'bg-gradient-to-r from-indigo-600 via-indigo-700 to-purple-700 hover:from-indigo-700 hover:to-purple-800 text-white shadow-lg shadow-indigo-500/30 hover:shadow-xl active:scale-[0.99]'
                 }`}
               >
-                <ShieldCheck className="w-5 h-5 text-amber-300" />
-                <span>অর্ডার কনফার্ম করুন ({formatTaka(currentFee)})</span>
+                <Eye className="w-5 h-5 text-amber-300" />
+                <span>তথ্য রিভিউ করুন ({formatTaka(currentFee)})</span>
                 <ArrowRight className="w-5 h-5" />
               </button>
 
-              <p className="text-center text-[11px] text-slate-400 flex items-center justify-center gap-1.5">
-                <Lock className="w-3 h-3" />
-                <span>আপনার সকল তথ্য সম্পূর্ণ গোপন ও নিরাপদ রাখা হয়</span>
+              <p className="text-center text-[11px] text-slate-500 flex items-center justify-center gap-1.5">
+                <Lock className="w-3 h-3 text-slate-400" />
+                <span>পরের ধাপে সব তথ্য রিভিউ করে ভুল থাকলে ঠিক করার সুযোগ পাবেন</span>
               </p>
             </form>
           )}
