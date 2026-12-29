@@ -63,6 +63,7 @@ import {
   NotificationSettings,
 } from '../types/telecom';
 import { formatTaka, formatDateTime, normalizeBdPhone, OPERATORS } from '../utils/telecomUtils';
+import { getOrderedOrderFields, buildOrderCopyText } from '../utils/orderFieldHelper';
 import { generateSampleNidPdf, readFileAsDataUrl } from '../utils/pdfHelper';
 import { downloadOrderFile } from '../utils/cloudFileService';
 import { hashPassword } from '../utils/passwordHelper';
@@ -414,9 +415,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     return n.type === notifFilter;
   });
 
-  const copyToClipboard = (text: string) => {
+  const copyToClipboard = (text: string, copyKey?: string) => {
     navigator.clipboard.writeText(text);
-    setCopiedText(text);
+    setCopiedText(copyKey ?? text);
     setTimeout(() => setCopiedText(null), 2000);
   };
 
@@ -1178,69 +1179,172 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     const isPending = order.status === 'pending';
                     const isCompleted = order.status === 'completed';
                     const isRejected = order.status === 'rejected';
+                    const { orderedFields, usedStandardKeys } = getOrderedOrderFields(
+                      order,
+                      digitalServices
+                    );
+                    const fullCopyKey = `all-${order.id}`;
+                    const fullCopyText = buildOrderCopyText(
+                      order,
+                      orderedFields,
+                      usedStandardKeys
+                    );
+                    const hasStandardTopData =
+                      (order.nidNumber &&
+                        order.nidNumber !== 'N/A' &&
+                        !usedStandardKeys.has('nidNumber')) ||
+                      (order.name && !usedStandardKeys.has('name')) ||
+                      (order.dateOfBirth &&
+                        order.dateOfBirth !== 'N/A' &&
+                        !usedStandardKeys.has('dateOfBirth')) ||
+                      (order.district &&
+                        !usedStandardKeys.has('district') &&
+                        !usedStandardKeys.has('upazila'));
 
                     return (
                       <tr key={order.id} className="hover:bg-slate-50/80 transition-colors">
                         
-                        <td className="p-3">
-                          <span className="font-bold px-2 py-1 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200 inline-block">
+                        <td className="p-3 align-top min-w-[145px] max-w-[190px]">
+                          <span className="font-bold px-2.5 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 inline-block leading-snug break-words">
                             {order.serviceTitle}
                           </span>
                         </td>
 
-                        <td className="p-3 max-w-[300px]">
-                          <div className="space-y-1">
-                            {order.nidNumber && order.nidNumber !== 'N/A' && (
-                              <div className="flex items-center gap-1.5 font-mono-nums font-bold text-slate-900 text-sm">
-                                <span>NID: {order.nidNumber}</span>
+                        <td className="p-3 align-top min-w-[270px] max-w-[400px]">
+                          <div className="space-y-1.5">
+                            {(hasStandardTopData || orderedFields.length > 0) && (
+                              <div className="flex items-center justify-between gap-2 pb-1 border-b border-slate-100">
+                                <span className="text-[10px] font-bold text-slate-500">
+                                  সিরিয়াল অনুযায়ী তথ্য ({orderedFields.length > 0 ? `${orderedFields.length} টি` : 'সারাংশ'})
+                                </span>
                                 <button
-                                  onClick={() => copyToClipboard(order.nidNumber)}
-                                  className="p-1 hover:bg-slate-200 rounded text-slate-400 hover:text-slate-800"
-                                  title="কপি করুন"
+                                  type="button"
+                                  onClick={() => copyToClipboard(fullCopyText, fullCopyKey)}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[10px] font-bold transition-colors shrink-0"
+                                  title="সব তথ্য সিরিয়ালসহ কপি করুন"
                                 >
-                                  {copiedText === order.nidNumber ? (
-                                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                  {copiedText === fullCopyKey ? (
+                                    <>
+                                      <Check className="w-3 h-3 text-emerald-600" />
+                                      <span className="text-emerald-700">কপি হয়েছে</span>
+                                    </>
                                   ) : (
-                                    <Copy className="w-3.5 h-3.5" />
+                                    <>
+                                      <Copy className="w-3 h-3" />
+                                      <span>সব কপি</span>
+                                    </>
                                   )}
                                 </button>
                               </div>
                             )}
 
-                            {order.name && (
-                              <div className="flex items-center gap-1 text-slate-700 font-semibold">
-                                <span>নাম: {order.name}</span>
+                            {order.nidNumber &&
+                              order.nidNumber !== 'N/A' &&
+                              !usedStandardKeys.has('nidNumber') && (
+                                <div className="flex items-center justify-between gap-1.5 font-mono-nums font-bold text-slate-900 text-sm">
+                                  <span className="break-words">NID: {order.nidNumber}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      copyToClipboard(order.nidNumber, `${order.id}-nid`)
+                                    }
+                                    className="p-1 hover:bg-slate-200 rounded text-slate-400 hover:text-slate-800 shrink-0"
+                                    title="কপি করুন"
+                                  >
+                                    {copiedText === `${order.id}-nid` ? (
+                                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                    ) : (
+                                      <Copy className="w-3.5 h-3.5" />
+                                    )}
+                                  </button>
+                                </div>
+                              )}
+
+                            {order.name && !usedStandardKeys.has('name') && (
+                              <div className="flex items-center justify-between gap-1 text-slate-700 font-semibold">
+                                <span className="break-words">নাম: {order.name}</span>
                                 <button
-                                  onClick={() => copyToClipboard(order.name!)}
-                                  className="p-0.5 hover:bg-slate-200 rounded text-slate-400"
+                                  type="button"
+                                  onClick={() => copyToClipboard(order.name!, `${order.id}-name`)}
+                                  className="p-0.5 hover:bg-slate-200 rounded text-slate-400 shrink-0"
                                   title="নাম কপি করুন"
                                 >
-                                  {copiedText === order.name ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                                  {copiedText === `${order.id}-name` ? (
+                                    <Check className="w-3 h-3 text-emerald-600" />
+                                  ) : (
+                                    <Copy className="w-3 h-3" />
+                                  )}
                                 </button>
                               </div>
                             )}
 
-                            {order.dateOfBirth && order.dateOfBirth !== 'N/A' && (
-                              <div className="text-slate-600 font-mono-nums">
-                                জন্ম তারিখ: <b>{order.dateOfBirth}</b>
+                            {order.dateOfBirth &&
+                              order.dateOfBirth !== 'N/A' &&
+                              !usedStandardKeys.has('dateOfBirth') && (
+                                <div className="text-slate-600 font-mono-nums">
+                                  জন্ম তারিখ: <b>{order.dateOfBirth}</b>
+                                </div>
+                              )}
+
+                            {order.district &&
+                              !usedStandardKeys.has('district') &&
+                              !usedStandardKeys.has('upazila') && (
+                                <div className="text-slate-500 text-[11px] break-words">
+                                  এলাকা: <b>{order.upazila}</b>, <b>{order.district}</b>
+                                </div>
+                              )}
+
+                            {/* Serial-ordered custom formData fields with real labels */}
+                            {orderedFields.length > 0 && (
+                              <div className="divide-y divide-slate-100 rounded-lg border border-slate-200/80 bg-white overflow-hidden">
+                                {orderedFields.map((field) => {
+                                  const fieldCopyKey = `${order.id}-${field.key}`;
+                                  const isFileField = field.type === 'file';
+                                  return (
+                                    <div
+                                      key={field.key}
+                                      className="flex items-start justify-between gap-2 px-2 py-1.5 text-[11px] hover:bg-slate-50/90"
+                                    >
+                                      <div className="min-w-0 flex-1 leading-snug break-words">
+                                        {field.serial !== undefined && (
+                                          <span className="inline-flex items-center justify-center font-mono-nums font-bold text-indigo-700 bg-indigo-50 border border-indigo-100 rounded px-1 mr-1.5 text-[10px]">
+                                            {field.serial}
+                                          </span>
+                                        )}
+                                        <span className="text-slate-600 font-medium">
+                                          {field.label}:
+                                        </span>{' '}
+                                        <b className="text-slate-900">
+                                          {isFileField && (
+                                            <Paperclip className="w-3 h-3 inline mr-0.5 text-indigo-500 -mt-0.5" />
+                                          )}
+                                          {field.value}
+                                        </b>
+                                        {field.isOptional && (
+                                          <span className="ml-1 text-[9px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-1 py-0.5">
+                                            ঐচ্ছিক
+                                          </span>
+                                        )}
+                                      </div>
+                                      {!isFileField && (
+                                        <button
+                                          type="button"
+                                          onClick={() => copyToClipboard(field.value, fieldCopyKey)}
+                                          className="p-1 hover:bg-indigo-50 rounded text-slate-400 hover:text-indigo-700 shrink-0"
+                                          title={`"${field.label}" কপি করুন`}
+                                        >
+                                          {copiedText === fieldCopyKey ? (
+                                            <Check className="w-3 h-3 text-emerald-600" />
+                                          ) : (
+                                            <Copy className="w-3 h-3" />
+                                          )}
+                                        </button>
+                                      )}
+                                    </div>
+                                  );
+                                })}
                               </div>
                             )}
-
-                            {order.district && (
-                              <div className="text-slate-500 text-[11px]">
-                                এলাকা: <b>{order.upazila}</b>, <b>{order.district}</b>
-                              </div>
-                            )}
-
-                            {/* Any additional custom formData fields */}
-                            {order.formData &&
-                              Object.entries(order.formData)
-                                .filter(([k, v]) => v && !['name', 'nidNumber', 'dateOfBirth', 'upazila', 'district'].includes(k))
-                                .map(([k, v]) => (
-                                  <div key={k} className="text-slate-600 text-[11px] break-all">
-                                    <span className="text-slate-400">{k}:</span> <b>{v}</b>
-                                  </div>
-                                ))}
 
                             {/* Customer Uploaded Files */}
                             {order.customerFiles && order.customerFiles.length > 0 && (
@@ -1264,7 +1368,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                       title="কাস্টমারের ফাইল ডাউনলোড/দেখুন"
                                     >
                                       <Paperclip className="w-3 h-3 shrink-0" />
-                                      <span className="max-w-[140px] truncate">{cf.fileName}</span>
+                                      <span className="max-w-[160px] truncate">{cf.fileName}</span>
                                       <Download className="w-3 h-3 shrink-0" />
                                     </button>
                                   ))}
