@@ -2,6 +2,7 @@ import React from 'react';
 import { Radio, Wallet, Shield, User as UserIcon, Plus, Bell, MoreVertical } from 'lucide-react';
 import { User } from '../types/telecom';
 import { formatTaka } from '../utils/telecomUtils';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface NavbarProps {
   currentUser: User | null;
@@ -67,7 +68,8 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
 
         {/* Right Zone: User actions, Balance, Helpline, Logout */}
-        <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          <PWAInstallButton variant="compact" />
           {/* Customer Wallet & Name (Shown only to logged-in customers) */}
           {currentUser && !isAdmin && (
             <div className="flex items-center gap-1.5 sm:gap-2">

@@ -27,8 +27,8 @@ export function registerNotificationServiceWorker(): Promise<ServiceWorkerRegist
   }
   if (!swRegistrationPromise) {
     swRegistrationPromise = navigator.serviceWorker
-      .register('/sw.js')
-      .then((reg) => reg)
+      .getRegistration()
+      .then((existing) => existing || navigator.serviceWorker.register('/sw.js'))
       .catch((err) => {
         console.warn('Service Worker registration skipped:', err);
         return null;

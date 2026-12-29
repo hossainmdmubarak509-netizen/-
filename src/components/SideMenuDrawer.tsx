@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { DigitalServiceItem, User } from '../types/telecom';
 import { formatTaka } from '../utils/telecomUtils';
+import { PWAInstallButton } from './PWAInstallButton';
 
 export type CustomerTab = 'recharge' | 'offers' | 'nid-services' | 'add-money' | 'history';
 
@@ -267,6 +268,8 @@ export const SideMenuDrawer: React.FC<SideMenuDrawerProps> = ({
 
         {/* Drawer Footer */}
         <div className="p-3 border-t border-slate-200 bg-slate-50 space-y-2">
+          <PWAInstallButton variant="drawer" onAfterClick={onClose} />
+
           <a
             href={`https://wa.me/${whatsappNumber.replace(/[^0-9]/g, '')}?text=${encodeURIComponent('আসসালামু আলাইকুম এডমিন, হেল্প প্রয়োজন।')}`}
             target="_blank"

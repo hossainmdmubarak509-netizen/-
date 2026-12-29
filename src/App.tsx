@@ -52,6 +52,7 @@ import { NotificationModal } from './components/NotificationModal';
 import { SideMenuDrawer } from './components/SideMenuDrawer';
 import { CustomerNoticeModal } from './components/CustomerNoticeModal';
 import { ChangePasswordModal } from './components/ChangePasswordModal';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { CheckCircle2, AlertCircle, Info, BellRing, ArrowRight, X, Sparkles } from 'lucide-react';
 
 const SESSION_USER_ID_KEY = 'bd_telecom_portal_current_user_id';
@@ -2077,6 +2078,7 @@ export default function App() {
             <span>{toast.message}</span>
           </div>
         )}
+        <OfflineIndicator />
       </div>
     );
   }
@@ -2400,6 +2402,7 @@ export default function App() {
         </div>
       </footer>
 
+      <OfflineIndicator />
     </div>
   );
 }

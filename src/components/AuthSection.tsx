@@ -16,6 +16,7 @@ import {
 import { User } from '../types/telecom';
 import { isValidBdPhone, normalizeBdPhone } from '../utils/telecomUtils';
 import { hashPassword, verifyUserPassword } from '../utils/passwordHelper';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface AuthSectionProps {
   onLogin: (user: User, openAdmin?: boolean) => void;
@@ -498,6 +499,10 @@ export const AuthSection: React.FC<AuthSectionProps> = ({
             </button>
           </form>
         )}
+
+        <div className="mt-4">
+          <PWAInstallButton variant="card" />
+        </div>
 
         </div>
       </div>
