@@ -64,6 +64,7 @@ import {
 } from '../types/telecom';
 import { formatTaka, formatDateTime, normalizeBdPhone, OPERATORS } from '../utils/telecomUtils';
 import { getOrderedOrderFields, buildOrderCopyText } from '../utils/orderFieldHelper';
+import { registerBackHandler } from '../utils/backButtonGuard';
 import { generateSampleNidPdf, readFileAsDataUrl } from '../utils/pdfHelper';
 import { downloadOrderFile } from '../utils/cloudFileService';
 import { hashPassword } from '../utils/passwordHelper';
@@ -326,6 +327,67 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [isResettingPass, setIsResettingPass] = useState(false);
   const [deletingUser, setDeletingUser] = useState<User | null>(null);
   const [isDeletingUser, setIsDeletingUser] = useState(false);
+
+  // Register tab handler first so LIFO order closes open modals before switching tabs
+  useEffect(() => {
+    if (adminTab === 'nid-orders') return;
+    return registerBackHandler('admin-panel-tab', () => {
+      setAdminTab('nid-orders');
+      return true;
+    });
+  }, [adminTab]);
+
+  useEffect(() => {
+    const hasOpenModal = Boolean(
+      deliveringNidOrder ||
+        rejectingTarget ||
+        showServiceModal ||
+        showOfferModal ||
+        adjustingUser ||
+        resetPasswordUser ||
+        deletingUser
+    );
+    if (!hasOpenModal) return;
+    return registerBackHandler('admin-panel-modal', () => {
+      if (deletingUser) {
+        setDeletingUser(null);
+        return true;
+      }
+      if (resetPasswordUser) {
+        setResetPasswordUser(null);
+        return true;
+      }
+      if (adjustingUser) {
+        setAdjustingUser(null);
+        return true;
+      }
+      if (showOfferModal) {
+        setShowOfferModal(false);
+        return true;
+      }
+      if (showServiceModal) {
+        setShowServiceModal(false);
+        return true;
+      }
+      if (rejectingTarget) {
+        setRejectingTarget(null);
+        return true;
+      }
+      if (deliveringNidOrder) {
+        setDeliveringNidOrder(null);
+        return true;
+      }
+      return false;
+    });
+  }, [
+    deliveringNidOrder,
+    rejectingTarget,
+    showServiceModal,
+    showOfferModal,
+    adjustingUser,
+    resetPasswordUser,
+    deletingUser,
+  ]);
 
   // Settings form state
   const [noticeInput, setNoticeInput] = useState(settings.noticeText);

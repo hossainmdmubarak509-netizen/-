@@ -35,6 +35,7 @@ import {
 import { formatTaka, formatDateTime } from '../utils/telecomUtils';
 import { readFileAsDataUrl } from '../utils/pdfHelper';
 import { downloadOrderFile } from '../utils/cloudFileService';
+import { registerBackHandler } from '../utils/backButtonGuard';
 
 interface NidServicesTabProps {
   currentUser: User;
@@ -93,6 +94,15 @@ export const NidServicesTab: React.FC<NidServicesTabProps> = ({
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   }, [externalServiceId]);
+
+  useEffect(() => {
+    if (!isReviewing) return;
+    return registerBackHandler('nid-services-review', () => {
+      setIsReviewing(false);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return true;
+    });
+  }, [isReviewing]);
 
   const currentService = selectedServiceId
     ? activeServices.find((s) => s.id === selectedServiceId)

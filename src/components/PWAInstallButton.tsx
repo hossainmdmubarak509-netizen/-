@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Download, Smartphone, Share2, PlusSquare, MoreVertical, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { registerBackHandler } from '../utils/backButtonGuard';
 
 interface PWAInstallButtonProps {
   variant?: 'compact' | 'drawer' | 'card';
@@ -13,6 +14,14 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
 }) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showGuide, setShowGuide] = useState(false);
+
+  useEffect(() => {
+    if (!showGuide) return;
+    return registerBackHandler('pwa-install-guide', () => {
+      setShowGuide(false);
+      return true;
+    });
+  }, [showGuide]);
 
   // Hide completely when already running inside the installed standalone app
   if (isInstalled) {

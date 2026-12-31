@@ -53,6 +53,7 @@ import { SideMenuDrawer } from './components/SideMenuDrawer';
 import { CustomerNoticeModal } from './components/CustomerNoticeModal';
 import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { runBackHandlers } from './utils/backButtonGuard';
 import { CheckCircle2, AlertCircle, Info, BellRing, ArrowRight, X, Sparkles } from 'lucide-react';
 
 const SESSION_USER_ID_KEY = 'bd_telecom_portal_current_user_id';
@@ -240,6 +241,179 @@ export default function App() {
       // Ignore storage error
     }
   }, [currentView, activeTab]);
+
+  // Global Android / Browser Back-Button Guard (prevents accidental instant exit)
+  const lastBackExitAttemptRef = useRef<number>(0);
+  const previousActiveTabRef = useRef<typeof activeTab>('recharge');
+  const prevTabTrackRef = useRef<typeof activeTab>(activeTab);
+  const isExitingRef = useRef(false);
+  const backStateRef = useRef({
+    currentUser,
+    isAdminSession,
+    currentView,
+    activeTab,
+    selectedNidServiceId,
+    isSideMenuOpen,
+    selectedReceipt,
+    showNotificationModal,
+    showChangePasswordModal,
+    liveAdminAlert,
+    liveCustomerAlert,
+  });
+
+  useEffect(() => {
+    if (prevTabTrackRef.current !== activeTab) {
+      previousActiveTabRef.current = prevTabTrackRef.current;
+      prevTabTrackRef.current = activeTab;
+    }
+  }, [activeTab]);
+
+  useEffect(() => {
+    backStateRef.current = {
+      currentUser,
+      isAdminSession,
+      currentView,
+      activeTab,
+      selectedNidServiceId,
+      isSideMenuOpen,
+      selectedReceipt,
+      showNotificationModal,
+      showChangePasswordModal,
+      liveAdminAlert,
+      liveCustomerAlert,
+    };
+  }, [
+    currentUser,
+    isAdminSession,
+    currentView,
+    activeTab,
+    selectedNidServiceId,
+    isSideMenuOpen,
+    selectedReceipt,
+    showNotificationModal,
+    showChangePasswordModal,
+    liveAdminAlert,
+    liveCustomerAlert,
+  ]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    // Seed a base sentinel + active guard entry once so the very first Back tap fires popstate
+    if (!window.history.state || !window.history.state.appGuard) {
+      window.history.replaceState({ appGuard: 'base' }, '');
+      window.history.pushState({ appGuard: 'active' }, '');
+    } else if (window.history.state.appGuard === 'base') {
+      window.history.pushState({ appGuard: 'active' }, '');
+    }
+
+    const rearmGuard = () => {
+      try {
+        window.history.pushState({ appGuard: 'active' }, '');
+      } catch {
+        // Ignore history restrictions in sandboxed environments
+      }
+    };
+
+    const handlePopState = () => {
+      if (isExitingRef.current) return;
+
+      const s = backStateRef.current;
+
+      // 1. Global overlays & modals (topmost first)
+      if (s.showChangePasswordModal) {
+        setShowChangePasswordModal(false);
+        lastBackExitAttemptRef.current = 0;
+        rearmGuard();
+        return;
+      }
+      if (s.showNotificationModal) {
+        setShowNotificationModal(false);
+        lastBackExitAttemptRef.current = 0;
+        rearmGuard();
+        return;
+      }
+      if (s.selectedReceipt) {
+        setSelectedReceipt(null);
+        lastBackExitAttemptRef.current = 0;
+        rearmGuard();
+        return;
+      }
+      if (s.liveCustomerAlert) {
+        setLiveCustomerAlert(null);
+        lastBackExitAttemptRef.current = 0;
+        rearmGuard();
+        return;
+      }
+      if (s.liveAdminAlert) {
+        setLiveAdminAlert(null);
+        lastBackExitAttemptRef.current = 0;
+        rearmGuard();
+        return;
+      }
+      if (s.isSideMenuOpen) {
+        setIsSideMenuOpen(false);
+        lastBackExitAttemptRef.current = 0;
+        rearmGuard();
+        return;
+      }
+
+      // 2. Sub-component interceptors (Review step, Admin modals/tabs, PWA guide modal)
+      if (runBackHandlers()) {
+        lastBackExitAttemptRef.current = 0;
+        rearmGuard();
+        return;
+      }
+
+      // 3. Logged-in view/tab navigation stack
+      if (s.currentUser) {
+        if (s.currentView === 'user' && s.selectedNidServiceId) {
+          setSelectedNidServiceId(undefined);
+          lastBackExitAttemptRef.current = 0;
+          rearmGuard();
+          return;
+        }
+        if (s.currentView === 'user' && s.activeTab !== 'recharge') {
+          const target =
+            previousActiveTabRef.current && previousActiveTabRef.current !== s.activeTab
+              ? previousActiveTabRef.current
+              : 'recharge';
+          setActiveTab(target);
+          lastBackExitAttemptRef.current = 0;
+          rearmGuard();
+          return;
+        }
+        if (s.currentView === 'user' && s.isAdminSession) {
+          setCurrentView('admin');
+          lastBackExitAttemptRef.current = 0;
+          rearmGuard();
+          return;
+        }
+      }
+
+      // 4. Already at Home / Login screen — require double-back within 2.5s to exit
+      const now = Date.now();
+      if (now - lastBackExitAttemptRef.current < 2500) {
+        isExitingRef.current = true;
+        window.history.back();
+        return;
+      }
+
+      lastBackExitAttemptRef.current = now;
+      rearmGuard();
+      setToast({ message: 'সাইট থেকে বের হতে আবার ব্যাক বাটনে চাপুন', type: 'info' });
+      setTimeout(() => {
+        setToast((prev) =>
+          prev?.message === 'সাইট থেকে বের হতে আবার ব্যাক বাটনে চাপুন' ? null : prev
+        );
+      }, 2400);
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+    };
+  }, []);
 
   // Restore saved customer session on reload via single doc read (1 read)
   useEffect(() => {
